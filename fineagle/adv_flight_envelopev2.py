@@ -17,7 +17,6 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-import matplotlib.patches as mpatches
 
 # Optional: adjustText for label positioning
 try:
@@ -26,15 +25,31 @@ try:
 except ImportError:
     HAS_ADJUST_TEXT = False
 
+try:
+    import plotly.graph_objects as go
+    HAS_PLOTLY = True
+except ImportError:
+    HAS_PLOTLY = False
+
 import data_loader  # <- your attached module :contentReference[oaicite:2]{index=2}
 
 # -----------------------------
 # Config (can be overridden via CLI args)
 # -----------------------------
 DEALER_PRESSURE_PATH: Optional[Path] = None
-RRE_TOP_N: int = 8
+LABEL_TOP_N: int = 8
+DPS_LOAD_THRESHOLD: float = 1.2
+MAX_STATIC_LABELS: int = 18
 RRE_ZWIN: int = 60
 ATR_N: int = 14
+MARKER_BASE_SIZE: int = 100
+MARKER_SIZE_MIN: int = 35
+MARKER_SIZE_MAX: int = 320
+# Envelope zone boundaries (structural airspeed x, load factor y)
+ZONE_X_STALL = 0.8
+ZONE_X_CLEAR = 1.5
+ZONE_Y_CRUISE = 1.2
+ZONE_Y_OVERLOAD = 2.0
 HIGHLIGHT_TICKERS: List[str] = []  # e.g., ["AMD"]
 
 
@@ -482,91 +497,220 @@ def compute_envelope_for_ticker(
     return result
 
 
-def _save_detailed_csv(raw_points: List[Dict], csv_path: Path) -> None:
-    """Save detailed metrics to CSV file."""
-    rows = []
+def _rre_size_metric(rp: Dict, has_valid_rre: bool) -> float:
+    """Scalar used to rank marker size: |RRE z| when available, else raw RRE."""
+    rre_z = rp.get("rre_z", float("nan"))
+    rre_raw = rp.get("rre_raw", float("nan"))
+    if has_valid_rre and np.isfinite(rre_z):
+        return float(abs(rre_z))
+    if np.isfinite(rre_raw):
+        return float(rre_raw)
+    return float("nan")
+
+
+def _compute_marker_sizes(
+    raw_points: List[Dict],
+    has_valid_rre: bool,
+    highlight_set: Optional[set[str]] = None,
+) -> Dict[str, float]:
+    """
+    Batch-normalize marker areas so RRE expansion is visually obvious on the chart.
+    Maps cross-sectional |RRE z| (or raw RRE) to [MARKER_SIZE_MIN, MARKER_SIZE_MAX].
+    """
+    if highlight_set is None:
+        highlight_set = set()
+
+    metrics: List[Tuple[str, float]] = []
     for rp in raw_points:
-        row = {
-            "ticker": rp["ticker"],
-            "spot": rp.get("spot"),
-            "flip": rp.get("flip"),
-            "structural_airspeed": rp.get("structural_airspeed") or rp.get("x"),
-            "load_factor": rp.get("load_factor") or rp.get("y_raw"),
-            "iv": rp.get("iv"),
-            "hv20": rp.get("hv"),
-            "atr14": rp.get("atr"),
-            "put_wall": rp.get("put_wall"),
-            "call_wall": rp.get("call_wall"),
-            "wall_distance_atr": rp.get("x_nearest_wall_atr"),
-            "rre_raw": rp.get("rre_raw"),
-            "rre_z": rp.get("rre_z"),
-            "net_gamma_at_spot": rp.get("net_gamma_at_spot"),
-            "dps": rp.get("dps"),
-            "expected_move_5d": rp.get("expected_move_5d"),
-            "expected_move_10d": rp.get("expected_move_10d"),
-            "expected_move_20d": rp.get("expected_move_20d"),
-        }
-        rows.append(row)
-    
-    df = pd.DataFrame(rows)
-    df.to_csv(csv_path, index=False, float_format="%.4f")
-    print(f"Saved {len(rows)} tickers to detailed CSV")
+        metric = _rre_size_metric(rp, has_valid_rre)
+        if np.isfinite(metric):
+            metrics.append((rp["ticker"].upper(), metric))
+
+    sizes: Dict[str, float] = {}
+    if not metrics:
+        for rp in raw_points:
+            sizes[rp["ticker"].upper()] = float(MARKER_BASE_SIZE)
+        return sizes
+
+    vals = np.array([m for _, m in metrics], dtype=float)
+    lo = float(np.percentile(vals, 10))
+    hi = float(np.percentile(vals, 90))
+    if hi <= lo:
+        lo, hi = float(vals.min()), float(vals.max())
+    if hi <= lo:
+        hi = lo + 1.0
+
+    for ticker, metric in metrics:
+        t = float(np.clip((metric - lo) / (hi - lo), 0.0, 1.0))
+        size = MARKER_SIZE_MIN + t * (MARKER_SIZE_MAX - MARKER_SIZE_MIN)
+        if ticker in highlight_set:
+            size *= 1.2
+        sizes[ticker] = float(size)
+
+    for rp in raw_points:
+        key = rp["ticker"].upper()
+        if key not in sizes:
+            sizes[key] = float(MARKER_BASE_SIZE)
+
+    return sizes
 
 
-def plot_flight_envelope_snapshot(
+def _zone_name_for_point(x: float, y: float) -> str:
+    """Operational name for a point in the flight envelope."""
+    if y >= ZONE_Y_OVERLOAD:
+        return "Overloaded Envelope"
+    if x < ZONE_X_STALL:
+        return "Fragile Airspace" if y >= ZONE_Y_CRUISE else "Structural Pin"
+    if x < ZONE_X_CLEAR:
+        return "Transition Corridor"
+    return "High-Speed Transit" if y >= ZONE_Y_CRUISE else "Clear Air"
+
+
+def _envelope_zone_patches() -> List[Dict]:
+    """Colored regions with operational names for matplotlib/plotly."""
+    z = []
+    # (x0, x1, y0, y1, color, alpha, name)
+    specs = [
+        (0, ZONE_X_STALL, 0, ZONE_Y_CRUISE, "#e57373", 0.14, "Structural Pin"),
+        (0, ZONE_X_STALL, ZONE_Y_CRUISE, ZONE_Y_OVERLOAD, "#ef5350", 0.16, "Fragile Airspace"),
+        (0, ZONE_X_STALL, ZONE_Y_OVERLOAD, 3, "#c62828", 0.18, "Overloaded Envelope"),
+        (ZONE_X_STALL, ZONE_X_CLEAR, 0, ZONE_Y_OVERLOAD, "#fff176", 0.12, "Transition Corridor"),
+        (ZONE_X_STALL, ZONE_X_CLEAR, ZONE_Y_OVERLOAD, 3, "#c62828", 0.18, "Overloaded Envelope"),
+        (ZONE_X_CLEAR, 5, 0, ZONE_Y_CRUISE, "#81c784", 0.14, "Clear Air"),
+        (ZONE_X_CLEAR, 5, ZONE_Y_CRUISE, ZONE_Y_OVERLOAD, "#aed581", 0.12, "High-Speed Transit"),
+        (ZONE_X_CLEAR, 5, ZONE_Y_OVERLOAD, 3, "#c62828", 0.18, "Overloaded Envelope"),
+    ]
+    for x0, x1, y0, y1, color, alpha, name in specs:
+        z.append({"x0": x0, "x1": x1, "y0": y0, "y1": y1, "color": color, "alpha": alpha, "name": name})
+    return z
+
+
+def _draw_envelope_zones(ax) -> None:
+    """Draw named permission zones and region labels."""
+    seen_names: set[str] = set()
+    for patch in _envelope_zone_patches():
+        ax.axvspan(
+            patch["x0"], patch["x1"],
+            ymin=patch["y0"] / 3.0, ymax=patch["y1"] / 3.0,
+            alpha=patch["alpha"], color=patch["color"], zorder=0,
+        )
+        name = patch["name"]
+        if name in seen_names:
+            continue
+        seen_names.add(name)
+        cx = (patch["x0"] + patch["x1"]) / 2
+        cy = (patch["y0"] + patch["y1"]) / 2
+        ax.text(
+            cx, cy, name,
+            ha="center", va="center", fontsize=8, fontstyle="italic",
+            color="#444444", alpha=0.55, zorder=1,
+        )
+
+    # Axis intuition labels
+    ax.text(2.5, 2.92, "High Load", ha="center", va="top", fontsize=9, color="#666666", zorder=1)
+    ax.text(2.5, 0.06, "Low Load", ha="center", va="bottom", fontsize=9, color="#666666", zorder=1)
+
+    # Zone divider lines (subtle)
+    for xv in (ZONE_X_STALL, ZONE_X_CLEAR):
+        ax.axvline(xv, color="#bbbbbb", linestyle="--", linewidth=0.7, alpha=0.6, zorder=1)
+    for yv in (ZONE_Y_CRUISE, ZONE_Y_OVERLOAD):
+        ax.axhline(yv, color="#bbbbbb", linestyle="--", linewidth=0.7, alpha=0.6, zorder=1)
+
+
+def _compute_cruising_centroid(raw_points: List[Dict]) -> Tuple[float, float]:
+    """Median cruising altitude — where most names cluster."""
+    xs = [rp["x"] for rp in raw_points]
+    ys = [rp["y_display"] for rp in raw_points]
+    return float(np.median(xs)), float(np.median(ys))
+
+
+def _apply_structural_isolation(raw_points: List[Dict]) -> Tuple[float, float]:
+    """Envelope distance from cruising centroid (structural isolation)."""
+    mu_x, mu_y = _compute_cruising_centroid(raw_points)
+    for rp in raw_points:
+        rp["cruising_mu_x"] = mu_x
+        rp["cruising_mu_y"] = mu_y
+        rp["envelope_distance"] = float(
+            math.hypot(rp["x"] - mu_x, rp["y_display"] - mu_y)
+        )
+        rp["zone"] = _zone_name_for_point(rp["x"], rp["y_display"])
+    return mu_x, mu_y
+
+
+def _draw_cruising_altitude(ax, mu_x: float, mu_y: float) -> None:
+    """Mark the implicit equilibrium / cruising altitude."""
+    ax.scatter(
+        [mu_x], [mu_y], s=45, marker="+", color="#555555",
+        linewidths=1.5, alpha=0.7, zorder=2,
+    )
+    ax.text(
+        mu_x + 0.08, mu_y + 0.08, "Cruising Altitude",
+        fontsize=7, color="#555555", alpha=0.75, zorder=2, fontstyle="italic",
+    )
+
+
+def _draw_flight_instruments(ax, has_valid_rre: bool) -> None:
+    """Aviation-style instrument panel (replaces generic legend)."""
+    lines = ["Flight Instruments", ""]
+    if has_valid_rre:
+        lines.extend([
+            "Size:",
+            "  Recent kinetic expansion",
+            "  (RRE z-score)",
+            "",
+        ])
+    lines.extend([
+        "Color:",
+        "  Dealer Stability",
+        "  Green = Long Gamma",
+        "  Pink  = Short Gamma",
+        "  Gray  = Unknown",
+    ])
+    ax.text(
+        0.985, 0.015, "\n".join(lines),
+        transform=ax.transAxes,
+        fontsize=7,
+        va="bottom", ha="right",
+        family="monospace",
+        bbox=dict(boxstyle="round,pad=0.4", facecolor="white", alpha=0.88, edgecolor="#cccccc"),
+        zorder=10,
+    )
+
+
+def _prepare_snapshot_points(
     all_results: Dict[str, Dict],
-    output_path: Path,
     dealer_pressure_data: Optional[Dict[str, float]] = None,
-    rre_top_n: int = 8,
-    highlight_tickers: Optional[List[str]] = None,
-) -> None:
-    """Create a single scatter plot with all tickers on the flight envelope chart."""
-    if highlight_tickers is None:
-        highlight_tickers = []
-    
-    fig, ax = plt.subplots(figsize=(10, 8))
-    
-    # Collect valid data points (with clamped/log load factor for display)
-    points = []
-    raw_points = []  # Keep raw values for annotations
-    skipped_tickers = []
-    
-    # Collect RRE z-scores to determine top N
-    rre_z_scores = []
-    
+) -> Tuple[List[Dict], List[Dict], List[str], bool]:
+    """Build plot-ready point lists from batch results."""
+    points: List[Dict] = []
+    raw_points: List[Dict] = []
+    skipped_tickers: List[str] = []
+
     for ticker, data in all_results.items():
         if "error" in data:
             skipped_tickers.append(f"{ticker} (error: {data.get('error', 'unknown')})")
             continue
-        
+
         x = data.get("structural_airspeed")
         y_raw = data.get("load_factor")
-        
-        # Debug: check why points might be skipped
+
         if not np.isfinite(x):
             skipped_tickers.append(f"{ticker} (invalid x={x})")
             continue
         if not np.isfinite(y_raw):
             skipped_tickers.append(f"{ticker} (invalid y={y_raw})")
             continue
-        
-        # Clamp load factor for visibility (while keeping raw for display)
-        y_display = min(y_raw, 5.0)  # Clamp at 5.0 for visibility
+
+        y_display = min(y_raw, 5.0)
         wall_dist = data.get("wall_distances_atr", {})
         rre_data = data.get("rre", {})
         rre_z = rre_data.get("rre_z", float(np.nan))
-        
-        # Get dealer pressure sign - prefer from file, fall back to computed from chain
-        dps_val = None
-        if dealer_pressure_data:
-            dps_val = dealer_pressure_data.get(ticker.upper())
-        
-        # If not available from file, try to get from computed net_gamma_at_spot
+
+        dps_val = dealer_pressure_data.get(ticker.upper()) if dealer_pressure_data else None
         if dps_val is None:
             dps_val = data.get("net_gamma_at_spot")
-        
         dps = dealer_pressure_sign(dps_val)
-        
+
         raw_points.append({
             "ticker": ticker,
             "x": x,
@@ -597,54 +741,193 @@ def plot_flight_envelope_snapshot(
             "rre_z": rre_z,
             "dps": dps,
         })
-        
-        # Collect RRE z-scores for top N determination
-        if np.isfinite(rre_z):
-            rre_z_scores.append((abs(rre_z), ticker))
+
+    has_valid_rre = any(np.isfinite(rp.get("rre_z", float(np.nan))) for rp in raw_points)
+    return points, raw_points, skipped_tickers, has_valid_rre
+
+
+def _select_outlier_label_tickers(
+    raw_points: List[Dict],
+    has_valid_rre: bool,
+    highlight_set: set[str],
+    marker_sizes: Dict[str, float],
+    top_n: int = LABEL_TOP_N,
+    dps_load_threshold: float = DPS_LOAD_THRESHOLD,
+    max_labels: int = MAX_STATIC_LABELS,
+) -> set[str]:
+    """
+    Static labels only for outliers (capped):
+    top-N load, airspeed, marker size, structural isolation, DPS- above load threshold.
+    """
+    scores: Dict[str, float] = {}
+
+    def _bump(ticker: str, score: float) -> None:
+        key = ticker.upper()
+        scores[key] = max(scores.get(key, 0.0), score)
+
+    def _rank_bump(key: str, n: int, weight: float) -> None:
+        ranked = sorted(
+            raw_points,
+            key=lambda rp: rp.get(key, float("-inf")),
+            reverse=True,
+        )
+        for rank, rp in enumerate(ranked[:n]):
+            if np.isfinite(rp.get(key, float("nan"))):
+                _bump(rp["ticker"], (n - rank) * weight)
+
+    for h in highlight_set:
+        _bump(h, 1000.0)
+
+    _rank_bump("load_factor", top_n, 10.0)
+    _rank_bump("structural_airspeed", top_n, 10.0)
+    _rank_bump("envelope_distance", top_n, 12.0)
+
+    sized = sorted(
+        ((rp["ticker"].upper(), marker_sizes.get(rp["ticker"].upper(), MARKER_BASE_SIZE)) for rp in raw_points),
+        key=lambda item: item[1],
+        reverse=True,
+    )
+    for rank, (ticker, _) in enumerate(sized[:top_n]):
+        _bump(ticker, (top_n - rank) * 8.0)
+
+    for rp in raw_points:
+        if rp.get("dps") == "-" and rp.get("load_factor", 0) >= dps_load_threshold:
+            _bump(rp["ticker"], 15.0)
+
+    if not scores:
+        return set()
+
+    ranked = sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+    cap = max(1, max_labels)
+    chosen = {ticker for ticker, _ in ranked[:cap]}
+    if len(scores) > cap:
+        print(
+            f"DEBUG: Capped static labels {len(scores)} -> {cap} "
+            f"(top load/airspeed/marker + DPS- above {dps_load_threshold})"
+        )
+    return chosen
+
+
+def _build_hover_text(rp: Dict) -> str:
+    """Rich hover label for Plotly (all tickers)."""
+    lines = [
+        f"<b>{rp['ticker']}</b>",
+        f"Airspeed: {rp.get('structural_airspeed', rp.get('x', float('nan'))):.2f}",
+        f"Load: {rp.get('load_factor', rp.get('y_raw', float('nan'))):.2f}",
+        f"Zone: {rp.get('zone', _zone_name_for_point(rp.get('x', 0), rp.get('y_display', rp.get('y_raw', 0))))}",
+        f"DPS: {rp.get('dps', '?')}",
+    ]
+    if np.isfinite(rp.get("envelope_distance", float("nan"))):
+        lines.append(f"Structural Isolation: {rp['envelope_distance']:.2f}")
+    if np.isfinite(rp.get("rre_z", float("nan"))):
+        lines.append(f"RRE z: {rp['rre_z']:.2f}")
+    if np.isfinite(rp.get("iv", float("nan"))) and np.isfinite(rp.get("hv", float("nan"))):
+        lines.append(f"IV/HV: {rp['iv']:.2f} / {rp['hv']:.2f}")
+    if np.isfinite(rp.get("spot", float("nan"))):
+        lines.append(f"Spot: {rp['spot']:.2f}")
+    if np.isfinite(rp.get("flip", float("nan"))):
+        lines.append(f"Flip: {rp['flip']:.2f}")
+    wall = rp.get("x_nearest_wall_atr")
+    if wall is not None and np.isfinite(wall):
+        lines.append(f"Nearest wall: {wall:.2f} ATR")
+    return "<br>".join(lines)
+
+
+def _save_detailed_csv(raw_points: List[Dict], csv_path: Path) -> None:
+    """Save detailed metrics to CSV file."""
+    rows = []
+    for rp in raw_points:
+        row = {
+            "ticker": rp["ticker"],
+            "spot": rp.get("spot"),
+            "flip": rp.get("flip"),
+            "structural_airspeed": rp.get("structural_airspeed") or rp.get("x"),
+            "load_factor": rp.get("load_factor") or rp.get("y_raw"),
+            "iv": rp.get("iv"),
+            "hv20": rp.get("hv"),
+            "atr14": rp.get("atr"),
+            "put_wall": rp.get("put_wall"),
+            "call_wall": rp.get("call_wall"),
+            "wall_distance_atr": rp.get("x_nearest_wall_atr"),
+            "rre_raw": rp.get("rre_raw"),
+            "rre_z": rp.get("rre_z"),
+            "net_gamma_at_spot": rp.get("net_gamma_at_spot"),
+            "dps": rp.get("dps"),
+            "zone": rp.get("zone"),
+            "envelope_distance": rp.get("envelope_distance"),
+            "cruising_mu_x": rp.get("cruising_mu_x"),
+            "cruising_mu_y": rp.get("cruising_mu_y"),
+            "expected_move_5d": rp.get("expected_move_5d"),
+            "expected_move_10d": rp.get("expected_move_10d"),
+            "expected_move_20d": rp.get("expected_move_20d"),
+        }
+        rows.append(row)
     
+    df = pd.DataFrame(rows)
+    df.to_csv(csv_path, index=False, float_format="%.4f")
+    print(f"Saved {len(rows)} tickers to detailed CSV")
+
+
+def plot_flight_envelope_snapshot(
+    all_results: Dict[str, Dict],
+    output_path: Path,
+    dealer_pressure_data: Optional[Dict[str, float]] = None,
+    label_top_n: int = LABEL_TOP_N,
+    dps_load_threshold: float = DPS_LOAD_THRESHOLD,
+    max_labels: int = MAX_STATIC_LABELS,
+    highlight_tickers: Optional[List[str]] = None,
+) -> None:
+    """Create a static scatter plot; label outliers only."""
+    if highlight_tickers is None:
+        highlight_tickers = []
+
+    points, raw_points, skipped_tickers, has_valid_rre = _prepare_snapshot_points(
+        all_results, dealer_pressure_data
+    )
+
     if skipped_tickers:
         print(f"DEBUG: Skipped {len(skipped_tickers)} tickers: {', '.join(skipped_tickers)}")
-    
+
     if not points:
         print("No valid data points to plot")
         return
-    
+
     print(f"DEBUG: Plotting {len(points)} tickers: {[p['ticker'] for p in points]}")
-    
-    # Determine top N tickers by |rre_z| for enhanced labeling
-    rre_z_scores.sort(reverse=True)
-    top_n_tickers = {ticker for _, ticker in rre_z_scores[:rre_top_n]}
-    
-    # Normalize highlight tickers to uppercase for comparison
+
     highlight_set = {h.upper() for h in highlight_tickers}
-    
-    # Check if RRE is effectively available (at least some finite values)
-    has_valid_rre = any(np.isfinite(rp.get("rre_z", float(np.nan))) for rp in raw_points)
-    
-    # For Tier C: identify smallest 30% by |rre_z| with x < 1.0
-    rre_abs_values = [(abs(rp.get("rre_z", 0)) if np.isfinite(rp.get("rre_z", float(np.nan))) else 0, i) 
-                      for i, rp in enumerate(raw_points)]
-    rre_abs_values.sort()
-    bottom_30_pct_count = max(1, int(len(rre_abs_values) * 0.3))
-    suppress_label_indices = {idx for _, idx in rre_abs_values[:bottom_30_pct_count]}
-    
-    # Detect if multi-ticker chart
+    mu_x, mu_y = _apply_structural_isolation(raw_points)
+    print(f"DEBUG: Cruising altitude at x={mu_x:.2f}, y={mu_y:.2f}")
+
+    marker_sizes = _compute_marker_sizes(raw_points, has_valid_rre, highlight_set)
+    size_vals = list(marker_sizes.values())
+    print(
+        f"DEBUG: Marker sizes {min(size_vals):.0f}-{max(size_vals):.0f} "
+        f"(RRE z range: "
+        f"{min(abs(rp['rre_z']) for rp in raw_points if np.isfinite(rp.get('rre_z', float('nan')))):.2f}-"
+        f"{max(abs(rp['rre_z']) for rp in raw_points if np.isfinite(rp.get('rre_z', float('nan')))):.2f})"
+    )
+    label_tickers = _select_outlier_label_tickers(
+        raw_points,
+        has_valid_rre,
+        highlight_set,
+        marker_sizes,
+        top_n=label_top_n,
+        dps_load_threshold=dps_load_threshold,
+        max_labels=max_labels,
+    )
+    print(f"DEBUG: Static labels for {len(label_tickers)} outliers: {sorted(label_tickers)}")
+
+    fig, ax = plt.subplots(figsize=(10, 8))
     is_multi_ticker = len(points) > 1
     
     # Set axis ranges before plotting
     ax.set_xlim(0, 5)
     ax.set_ylim(0, 3)
-    
-    # Add quadrant shading (permission zones) - draw before points so they appear behind
-    # Green: x >= 1.5 and y <= 1.2 (room to move, not overloaded)
-    ax.axvspan(1.5, 5, ymin=0, ymax=1.2/3.0, alpha=0.12, color='green', zorder=0)
-    # Yellow: mid regions (caution zone)
-    ax.axvspan(0.8, 1.5, ymin=0, ymax=2.0/3.0, alpha=0.08, color='yellow', zorder=0)
-    # Red: x <= 0.8 (stall) or y >= 2.0 (overload)
-    ax.axvspan(0, 0.8, ymin=0, ymax=1, alpha=0.12, color='red', zorder=0)
-    ax.axhspan(2.0, 3.0, xmin=0, xmax=1, alpha=0.12, color='red', zorder=0)
-    
-    # Add grid - light grey like reference (above shading)
+
+    _draw_envelope_zones(ax)
+    _draw_cruising_altitude(ax, mu_x, mu_y)
+
+    # Grid above zone shading
     ax.grid(True, alpha=0.3, linestyle='-', linewidth=0.5, color='lightgrey', zorder=1)
     ax.set_axisbelow(False)  # Grid above shading but below points
     ax.set_facecolor('white')
@@ -681,159 +964,88 @@ def plot_flight_envelope_snapshot(
                     rotation=90, va='top', ha='right', fontsize=9, color='black', zorder=3)
     
     # Plot points - above everything else
-    base_size = 100
-    tier_a_annotations = []  # For adjustText if available
-    
+    label_annotations = []
+
     for i, p in enumerate(points):
         raw_p = raw_points[i]
         ticker = p["ticker"]
         is_highlighted = ticker.upper() in highlight_set
-        
-        # Compute marker size from RRE z-score (adjusted scaling)
-        rre_z = raw_p.get("rre_z", float(np.nan))
-        if np.isfinite(rre_z) and has_valid_rre:
-            size_mult = np.clip(1 + 0.25 * rre_z, 0.7, 2.2)
-            marker_size = base_size * size_mult
-        else:
-            marker_size = base_size
-        
-        # Apply highlight size boost
-        if is_highlighted:
-            marker_size *= 1.25
-        
-        # Determine DPS styling (with color tints)
+        show_label = ticker.upper() in label_tickers
+
+        marker_size = marker_sizes.get(ticker.upper(), float(MARKER_BASE_SIZE))
+        marker_alpha = 0.92 if show_label else 0.55
+
         dps = raw_p.get("dps", "?")
-        
         if dps == "+":
             edge_width = 2.0
-            edge_color = 'black'
-            edge_style = "solid"
-            face_tint = (0.85, 1.0, 0.85)  # Slightly greener
+            edge_color = "black"
+            face_tint = (0.85, 1.0, 0.85)
         elif dps == "-":
             edge_width = 2.0
-            edge_color = 'black'
-            edge_style = "solid"
-            face_tint = (1.0, 0.85, 0.85)  # Slightly redder
-        else:  # "?" - missing/unavailable
+            edge_color = "black"
+            face_tint = (1.0, 0.85, 0.85)
+        else:
             edge_width = 0.7
-            edge_color = (0.6, 0.6, 0.6)  # Lighter mid-grey
-            edge_style = "solid"
-            # Slightly desaturate face tint for missing DPS
-            face_tint = (0.85, 0.85, 0.85)  # More desaturated grey
-        
-        # Plot halo for highlighted tickers (behind main marker)
+            edge_color = (0.6, 0.6, 0.6)
+            face_tint = (0.85, 0.85, 0.85)
+
         if is_highlighted:
             ax.scatter(
                 p["x"], p["y"],
                 s=marker_size * 1.4,
-                facecolor='none',
-                edgecolor='white',
+                facecolor="none",
+                edgecolor="white",
                 linewidths=1.5,
                 alpha=0.7,
-                zorder=3
+                zorder=3,
             )
-        
-        # Determine label tier using new stricter rules
-        x = raw_p["x"]
-        y_display = raw_p["y_display"]
-        wall_dist = raw_p.get("x_nearest_wall_atr")
-        rre_z_abs = abs(rre_z) if np.isfinite(rre_z) else 0
-        
-        # Tier A: FULL LABEL (multiline) if any of:
-        is_tier_a = (
-            is_highlighted or
-            ticker in top_n_tickers or
-            x >= 2.5 or
-            y_display >= 2.0 or
-            dps in ("+", "-")  # DPS is known
-        )
-        
-        # Tier B: COMPACT LABEL ("TICKER" only) if any of:
-        is_tier_b = (
-            x >= 1.8 or
-            rre_z_abs >= 0.75 or
-            (wall_dist is not None and np.isfinite(wall_dist) and wall_dist >= 1.0)
-        )
-        
-        # Tier C: NO LABEL if:
-        is_tier_c = (
-            not is_tier_a and
-            not is_tier_b and
-            (x < 1.2 and (not np.isfinite(rre_z) or rre_z_abs < 0.5) and not is_highlighted)
-        )
-        
-        # Determine marker alpha based on label tier
-        if is_tier_a:
-            marker_alpha = 0.95
-        elif is_tier_b:
-            marker_alpha = 0.7
-        else:  # Tier C (no label)
-            marker_alpha = 0.4  # Between 0.35-0.5 as requested
-        
-        # Plot main marker with tier-based alpha
+
         ax.scatter(
-            p["x"], p["y"], 
-            s=marker_size, 
+            p["x"], p["y"],
+            s=marker_size,
             alpha=marker_alpha,
             facecolor=face_tint,
-            edgecolors=edge_color, 
+            edgecolors=edge_color,
             linewidths=edge_width,
-            linestyle=edge_style,
-            zorder=4
+            zorder=4,
         )
-        
-        # Build label based on tier - simplified labels
-        if is_tier_c:
-            label = None  # No label
-        elif is_tier_a:
-            # Tier A: Ticker + DPS (if available and not "?")
-            if dps in ("+", "-"):
-                label = f"{ticker}\nDPS:{dps}"
-            else:
-                label = ticker
-        else:  # Tier B
-            # Tier B: Just ticker name
+
+        if show_label:
             label = ticker
-        
-        # Add label annotation
-        if label:
-            bbox_props = None
-            fontweight = 'normal'
-            if is_highlighted and is_tier_a:
-                # Bold label with white bbox for highlighted tickers
-                fontweight = 'bold'
-                bbox_props = dict(
-                    facecolor='white',
-                    alpha=0.7,
-                    boxstyle='round,pad=0.2',
-                    edgecolor='none'
-                )
-            
+
+            bbox_props = dict(
+                facecolor="white",
+                alpha=0.75,
+                boxstyle="round,pad=0.15",
+                edgecolor="none",
+            )
+            fontweight = "bold" if is_highlighted else "normal"
+
             ann = ax.annotate(
                 label,
                 xy=(p["x"], p["y"]),
-                xytext=(5, 5),
-                textcoords='offset points',
-                fontsize=10 if is_tier_a else 9,
+                xytext=(4, 4),
+                textcoords="offset points",
+                fontsize=8,
                 fontweight=fontweight,
                 bbox=bbox_props,
-                arrowprops=dict(arrowstyle='->', lw=1, color='black', alpha=0.6),
-                zorder=5
+                arrowprops=dict(arrowstyle="-", lw=0.5, color="gray", alpha=0.5),
+                zorder=5,
             )
-            
-            if is_tier_a:
-                tier_a_annotations.append(ann)
-        
-        # If load factor was clamped, show red triangle indicator
+            label_annotations.append(ann)
+
         if raw_p["y_raw"] > 5.0:
-            ax.plot(p["x"], min(p["y"], 2.95), 'r^', markersize=10, alpha=0.8, zorder=5)
-    
-    # Apply adjustText to Tier A labels if available
-    if HAS_ADJUST_TEXT and tier_a_annotations:
+            ax.plot(p["x"], min(p["y"], 2.95), "r^", markersize=10, alpha=0.8, zorder=5)
+
+    if HAS_ADJUST_TEXT and label_annotations and len(label_annotations) <= 12:
         try:
-            adjust_text(tier_a_annotations, ax=ax, arrowprops=dict(arrowstyle='->', lw=0.5, alpha=0.3))
+            adjust_text(
+                label_annotations,
+                ax=ax,
+                arrowprops=dict(arrowstyle="->", lw=0.5, alpha=0.3),
+            )
         except Exception:
-            pass  # Silently fall back to default positioning
+            pass
     
     # Formatting - fix title overlap
     fig.suptitle("Option Flight Envelope (Snapshot)", fontsize=14, fontweight='bold', y=0.98)
@@ -847,9 +1059,10 @@ def plot_flight_envelope_snapshot(
     if is_multi_ticker:
         # Multi-ticker: show general axis definitions only
         info_text.append(f"{len(points)} tickers plotted")
-        info_text.append("Structural airspeed x = |spot - flip| / ATR")
-        info_text.append("Load proxy y = IV/HV")
+        info_text.append(f"Cruising altitude: ({mu_x:.2f}, {mu_y:.2f})")
+        info_text.append("Structural isolation = dist from cruise")
         info_text.append("Details saved to CSV")
+        info_text.append("Hover all tickers in HTML snapshot")
     elif raw_points:
         # Single-ticker: show ticker-specific metrics
         p = raw_points[0]
@@ -867,36 +1080,8 @@ def plot_flight_envelope_snapshot(
                 transform=ax.transAxes, fontsize=9,
                 verticalalignment='top', horizontalalignment='left',
                 family='monospace')
-    
-    # Build compact legend inside plot (bottom-right corner)
-    legend_elements = []
-    
-    # Add RRE size samples if valid RRE data exists
-    if has_valid_rre:
-        # Low RRE sample
-        legend_elements.append(
-            plt.Line2D([0], [0], marker='o', color='w', markerfacecolor=(0.9, 0.9, 0.9), 
-                      markersize=6, markeredgecolor='black', markeredgewidth=1,
-                      label='Marker size = realized range expansion (RRE z-score)')
-        )
-    
-    # DPS samples with proper styling
-    legend_elements.extend([
-        plt.Line2D([0], [0], marker='o', color='w', markerfacecolor=(0.85, 1.0, 0.85),
-                  markersize=8, markeredgecolor='black', markeredgewidth=2.0,
-                  label='DPS + : dealer long gamma (supportive)'),
-        plt.Line2D([0], [0], marker='o', color='w', markerfacecolor=(1.0, 0.85, 0.85),
-                  markersize=8, markeredgecolor='black', markeredgewidth=2.0,
-                  label='DPS − : dealer short gamma (unstable)'),
-        plt.Line2D([0], [0], marker='o', color='w', markerfacecolor=(0.85, 0.85, 0.85),
-                  markersize=8, markeredgecolor=(0.6, 0.6, 0.6), markeredgewidth=0.7,
-                  label='DPS ? : unknown / not provided'),
-    ])
-    
-    # Place legend inside axes at bottom-right corner with compact styling
-    ax.legend(handles=legend_elements, loc='lower right', bbox_to_anchor=(0.98, 0.05),
-              ncol=2, fontsize=7, frameon=True, framealpha=0.8,
-              borderpad=0.25, labelspacing=0.25, handlelength=1.0, handletextpad=0.35)
+
+    _draw_flight_instruments(ax, has_valid_rre)
     
     # Add snapshot parameters below suptitle (only for single-ticker charts)
     # For multi-ticker, skip ticker-specific parameters (they're in point labels)
@@ -932,13 +1117,119 @@ def plot_flight_envelope_snapshot(
     print(f"Detailed metrics saved to {csv_path}")
 
 
+def plot_flight_envelope_interactive(
+    all_results: Dict[str, Dict],
+    output_path: Path,
+    dealer_pressure_data: Optional[Dict[str, float]] = None,
+) -> None:
+    """Interactive Plotly chart: all tickers visible on hover, no static text labels."""
+    if not HAS_PLOTLY:
+        print("WARNING: plotly not installed; skipping interactive HTML chart")
+        return
+
+    points, raw_points, skipped_tickers, has_valid_rre = _prepare_snapshot_points(
+        all_results, dealer_pressure_data
+    )
+    if not points:
+        return
+
+    mu_x, mu_y = _apply_structural_isolation(raw_points)
+    highlight_set: set[str] = set()
+    marker_sizes = _compute_marker_sizes(raw_points, has_valid_rre, highlight_set)
+
+    xs = [p["x"] for p in points]
+    ys = [p["y"] for p in points]
+    hover_text = [_build_hover_text(rp) for rp in raw_points]
+    sizes = [marker_sizes.get(rp["ticker"].upper(), float(MARKER_BASE_SIZE)) / 5.0 for rp in raw_points]
+    colors = []
+    for rp in raw_points:
+        dps = rp.get("dps", "?")
+        if dps == "+":
+            colors.append("rgba(85, 200, 85, 0.85)")
+        elif dps == "-":
+            colors.append("rgba(220, 85, 85, 0.85)")
+        else:
+            colors.append("rgba(160, 160, 160, 0.75)")
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=xs,
+            y=ys,
+            mode="markers",
+            marker=dict(size=sizes, color=colors, line=dict(width=1, color="black")),
+            text=hover_text,
+            hoverinfo="text",
+            name="Tickers",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=[mu_x], y=[mu_y], mode="markers+text",
+            marker=dict(size=10, color="#555555", symbol="cross"),
+            text=["Cruising Altitude"], textposition="top right",
+            name="Cruising Altitude", hoverinfo="skip",
+        )
+    )
+
+    fig.update_layout(
+        title="Option Flight Envelope (Interactive)",
+        xaxis_title="Structural Airspeed = |spot - flip| / ATR",
+        yaxis_title="Load Factor = Risk proxy (IV/HV or custom)",
+        xaxis=dict(range=[0, 5]),
+        yaxis=dict(range=[0, 3]),
+        width=1000,
+        height=800,
+        template="plotly_white",
+        hovermode="closest",
+        showlegend=False,
+        annotations=[
+            dict(x=2.5, y=2.95, text="High Load", showarrow=False, font=dict(size=11, color="#666")),
+            dict(x=2.5, y=0.05, text="Low Load", showarrow=False, font=dict(size=11, color="#666")),
+        ],
+    )
+
+    for patch in _envelope_zone_patches():
+        fig.add_shape(
+            type="rect",
+            x0=patch["x0"], x1=patch["x1"], y0=patch["y0"], y1=patch["y1"],
+            fillcolor=patch["color"], opacity=patch["alpha"], line_width=0, layer="below",
+        )
+
+    seen: set[str] = set()
+    for patch in _envelope_zone_patches():
+        name = patch["name"]
+        if name in seen:
+            continue
+        seen.add(name)
+        fig.add_annotation(
+            x=(patch["x0"] + patch["x1"]) / 2,
+            y=(patch["y0"] + patch["y1"]) / 2,
+            text=f"<i>{name}</i>",
+            showarrow=False,
+            font=dict(size=10, color="#555"),
+            opacity=0.6,
+        )
+
+    for xv in (ZONE_X_STALL, ZONE_X_CLEAR):
+        fig.add_vline(x=xv, line=dict(color="#bbb", dash="dash", width=1))
+    for yv in (ZONE_Y_CRUISE, ZONE_Y_OVERLOAD):
+        fig.add_hline(y=yv, line=dict(color="#bbb", dash="dash", width=1))
+
+    fig.write_html(output_path)
+    print(f"Interactive flight envelope saved to {output_path}")
+
+
 def run_batch(
     tickers: List[str],
     output_json: Path,
     make_charts: bool = False,
     dealer_pressure_path: Optional[Path] = None,
-    rre_top_n: int = 8,
+    label_top_n: int = LABEL_TOP_N,
+    dps_load_threshold: float = DPS_LOAD_THRESHOLD,
+    max_labels: int = MAX_STATIC_LABELS,
     highlight_tickers: Optional[List[str]] = None,
+    make_html: bool = True,
 ) -> Dict[str, Dict]:
     output_json.parent.mkdir(parents=True, exist_ok=True)
     out_dir = output_json.parent
@@ -959,58 +1250,77 @@ def run_batch(
         snapshot_path = out_dir / "flight_envelope_snapshot.png"
         dealer_pressure_data = load_dealer_pressure(dealer_pressure_path) if dealer_pressure_path else None
         plot_flight_envelope_snapshot(
-            all_results, 
+            all_results,
             snapshot_path,
             dealer_pressure_data=dealer_pressure_data,
-            rre_top_n=rre_top_n,
+            label_top_n=label_top_n,
+            dps_load_threshold=dps_load_threshold,
+            max_labels=max_labels,
             highlight_tickers=highlight_tickers or [],
         )
+        if make_html:
+            html_path = out_dir / "flight_envelope_snapshot.html"
+            plot_flight_envelope_interactive(
+                all_results,
+                html_path,
+                dealer_pressure_data=dealer_pressure_data,
+            )
 
     return all_results
-
-
-def load_tickers() -> list[str]:
-    """Load ticker symbols from shared JSON file."""
-    # Path to shared tickers.json file (relative to this script's location)
-    script_dir = Path(__file__).parent
-    tickers_json = script_dir.parent.parent / "tickers.json"
-    
-    if not tickers_json.exists():
-        raise FileNotFoundError(f"Tickers file not found: {tickers_json}")
-    
-    with open(tickers_json, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    
-    # Extract just the ticker symbols (first element of each [symbol, type] pair)
-    return [ticker[0] for ticker in data["tickers"]]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate option flight envelope charts with RRE and DPS")
     parser.add_argument("--dealer_pressure_path", type=str, help="Path to JSON/CSV file with dealer pressure data")
-    parser.add_argument("--rre_top_n", type=int, default=8, help="Number of top tickers by |rre_z| to show enhanced labels (default: 8)")
+    parser.add_argument(
+        "--label_top_n",
+        type=int,
+        default=8,
+        help="Top-N tickers per outlier axis considered for static PNG labels (default: 8)",
+    )
+    parser.add_argument(
+        "--dps_load_threshold",
+        type=float,
+        default=1.2,
+        help="Label DPS- (short gamma) tickers with load factor at or above this value (default: 1.2)",
+    )
+    parser.add_argument(
+        "--max_labels",
+        type=int,
+        default=18,
+        help="Hard cap on static PNG labels (default: 18)",
+    )
     parser.add_argument("--rre_zwin", type=int, default=60, help="Rolling window for RRE z-score (default: 60)")
     parser.add_argument("--atr_n", type=int, default=14, help="ATR period (default: 14)")
-    parser.add_argument("--highlight", nargs="+", default=[], help="Additional tickers to always show enhanced labels (e.g., --highlight AMD NVDA)")
+    parser.add_argument("--highlight", nargs="+", default=[], help="Always label these tickers on the static PNG (e.g., --highlight AMD NVDA)")
     parser.add_argument("--output", type=str, default="output/flight_envelopes.json", help="Output JSON path (default: output/flight_envelopes.json)")
     parser.add_argument("--no-charts", action="store_true", help="Skip chart generation")
+    parser.add_argument("--no-html", action="store_true", help="Skip interactive Plotly HTML chart")
     
     args = parser.parse_args()
     
     # Update module-level config (these are used by compute_envelope_for_ticker)
     DEALER_PRESSURE_PATH = Path(args.dealer_pressure_path) if args.dealer_pressure_path else None
-    RRE_TOP_N = args.rre_top_n
+    LABEL_TOP_N = args.label_top_n
+    DPS_LOAD_THRESHOLD = args.dps_load_threshold
+    MAX_STATIC_LABELS = args.max_labels
     RRE_ZWIN = args.rre_zwin
     ATR_N = args.atr_n
     HIGHLIGHT_TICKERS = args.highlight
-    
-    # Load tickers from shared tickers.json file
-    tickers = load_tickers()
+
+    tickers = data_loader.load_tickers()
+    print(
+        f"Running flight envelope batch for {len(tickers)} tickers "
+        f"from {data_loader.DEFAULT_TICKERS_JSON}"
+    )
     run_batch(
-        tickers, 
-        Path(args.output), 
+        tickers,
+        Path(args.output),
         make_charts=not args.no_charts,
         dealer_pressure_path=DEALER_PRESSURE_PATH,
-        rre_top_n=RRE_TOP_N,
+        label_top_n=LABEL_TOP_N,
+        dps_load_threshold=DPS_LOAD_THRESHOLD,
+        max_labels=MAX_STATIC_LABELS,
         highlight_tickers=HIGHLIGHT_TICKERS,
+        make_html=not args.no_html,
     )

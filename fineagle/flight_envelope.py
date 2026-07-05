@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-import data_loader  # uses your settings.json paths :contentReference[oaicite:1]{index=1}
+import data_loader  # uses F:/inputs paths
 
-TICKERS_JSON = Path(__file__).resolve().parents[2] / "tickers.json"
+TICKERS_JSON = data_loader.DEFAULT_TICKERS_JSON
+OUTPUT_DIR = Path(__file__).resolve().parent / "output"
+DEFAULT_SNAPSHOT_PNG = OUTPUT_DIR / "agg_flight_envelope_snapshot.png"
 ZONE_RANK = {
     "NORMAL": 0,
     "CAUTION": 1,
@@ -21,6 +23,7 @@ ZONE_RANK = {
     "TURBULENCE": 3,
     "STRUCTURAL DAMAGE": 4,
 }
+FORWARD_EXPIRATION_DAYS = 14
 
 
 # ----------------------------
@@ -180,38 +183,96 @@ def current_iv(chain: pd.DataFrame, spot: float) -> float:
     return float(vals.mean())
 
 
-def _pick_expiration(chain: pd.DataFrame, stock_date: pd.Timestamp) -> str:
-    exps = available_expirations(chain)
-    if not exps:
-        raise ValueError("No expirations found in option chain.")
-    stock_date = pd.to_datetime(stock_date).normalize()
-    parsed = [(e, pd.to_datetime(e, format="%a %b %d %Y", errors="coerce")) for e in exps]
-    valid = [(e, d) for e, d in parsed if pd.notna(d)]
+def _expiration_anchor_date(stock_date) -> pd.Timestamp:
+    """Anchor for the forward expiration window (always the stock as-of date)."""
+    return pd.to_datetime(stock_date).normalize()
+
+
+def _expiration_window(anchor_date, forward_days: int = FORWARD_EXPIRATION_DAYS) -> tuple[pd.Timestamp, pd.Timestamp]:
+    anchor = _expiration_anchor_date(anchor_date)
+    return anchor, anchor + pd.Timedelta(days=forward_days)
+
+
+def _parse_expiration_dates(chain: pd.DataFrame) -> list[tuple[str, pd.Timestamp]]:
+    parsed = [
+        (e, pd.to_datetime(e, format="%a %b %d %Y", errors="coerce"))
+        for e in available_expirations(chain)
+    ]
+    return [(e, d.normalize()) for e, d in parsed if pd.notna(d)]
+
+
+def _expirations_in_forward_window(
+    chain: pd.DataFrame,
+    anchor_date,
+    forward_days: int = FORWARD_EXPIRATION_DAYS,
+) -> list[tuple[str, pd.Timestamp]]:
+    start, end = _expiration_window(anchor_date, forward_days)
+    return sorted(
+        [(e, d) for e, d in _parse_expiration_dates(chain) if start <= d <= end],
+        key=lambda x: x[1],
+    )
+
+
+def _pick_expiration(
+    chain: pd.DataFrame,
+    anchor_date,
+    forward_days: int = FORWARD_EXPIRATION_DAYS,
+) -> str:
+    valid = _parse_expiration_dates(chain)
     if not valid:
-        raise ValueError(f"Could not parse expiration dates: {exps[:5]}")
-    future = [(e, d) for e, d in valid if d >= stock_date]
-    return min(future or valid, key=lambda x: x[1] if future else abs(x[1] - stock_date))[0]
+        raise ValueError("No expirations found in option chain.")
+
+    in_window = _expirations_in_forward_window(chain, anchor_date, forward_days)
+    if in_window:
+        target = _expiration_anchor_date(anchor_date) + pd.Timedelta(days=forward_days)
+        return min(in_window, key=lambda x: abs((x[1] - target).days))[0]
+
+    anchor = _expiration_anchor_date(anchor_date)
+    _, window_end = _expiration_window(anchor_date, forward_days)
+    on_or_after = sorted([(e, d) for e, d in valid if d >= anchor], key=lambda x: x[1])
+    if on_or_after:
+        target = anchor + pd.Timedelta(days=forward_days)
+        return min(on_or_after, key=lambda x: abs((x[1] - target).days))[0]
+
+    latest = max(valid, key=lambda x: x[1])
+    raise ValueError(
+        f"No expirations on or after {anchor.date()} (2-week window ends {window_end.date()}). "
+        f"Latest in chain file: {latest[0]} ({latest[1].date()}). Refresh option chain data."
+    )
 
 
-def _expiration_candidates(chain: pd.DataFrame, stock_date: pd.Timestamp) -> list[str]:
-    exps = available_expirations(chain)
-    if not exps:
-        return []
-    stock_date = pd.to_datetime(stock_date).normalize()
-    parsed = [(e, pd.to_datetime(e, format="%a %b %d %Y", errors="coerce")) for e in exps]
-    valid = [(e, d) for e, d in parsed if pd.notna(d)]
-    future = sorted((e for e, d in valid if d >= stock_date), key=lambda e: next(d for x, d in valid if x == e))
-    past = sorted((e for e, d in valid if d < stock_date), key=lambda e: next(d for x, d in valid if x == e), reverse=True)
-    return future + past
+def _expiration_candidates(
+    chain: pd.DataFrame,
+    anchor_date,
+    forward_days: int = FORWARD_EXPIRATION_DAYS,
+) -> list[str]:
+    in_window = _expirations_in_forward_window(chain, anchor_date, forward_days)
+    if in_window:
+        return [e for e, _ in in_window]
+
+    anchor = _expiration_anchor_date(anchor_date)
+    valid = _parse_expiration_dates(chain)
+    on_or_after = sorted([(e, d) for e, d in valid if d >= anchor], key=lambda x: x[1])
+    if on_or_after:
+        return [e for e, _ in on_or_after]
+    return []
 
 
 def _filter_chain_with_expiration_fallback(
     chain: pd.DataFrame,
     spot: float,
-    stock_date: pd.Timestamp,
+    reference_date: pd.Timestamp | None = None,
     strike_window_pct: float = 0.10,
+    forward_days: int = FORWARD_EXPIRATION_DAYS,
+    *,
+    stock_date: pd.Timestamp | None = None,
+    chain_snapshot_date: pd.Timestamp | None = None,
 ) -> tuple[pd.DataFrame, str]:
-    for expirations in _expiration_candidates(chain, stock_date):
+    if reference_date is None:
+        if stock_date is None:
+            raise TypeError("reference_date or stock_date is required")
+        reference_date = _expiration_anchor_date(stock_date)
+    for expirations in _expiration_candidates(chain, reference_date, forward_days=forward_days):
         chain_f = filter_chain(chain, spot=spot, expirations=expirations, strike_window_pct=strike_window_pct)
         if len(chain_f) > 0:
             return chain_f, expirations
@@ -255,19 +316,59 @@ def compute_envelope_metrics(
         print(f"DEBUG: Using spot price: {spot:.2f} (from {'override' if spot_override else 'stock data'})")
         print("STOCK LAST DATE:", last_row["Date"], "LAST CLOSE:", spot)
 
-    chain_raw = data_loader.load_option_chain_data(ticker)
+    stock_date = pd.to_datetime(last_row["Date"]).normalize()
+    chain_raw, chain_folder, chain_snapshot_date = data_loader.load_option_chain_snapshot(
+        ticker, as_of_stock_date=stock_date
+    )
     chain = normalize_chain(chain_raw)
+    exp_anchor = _expiration_anchor_date(stock_date)
+    exp_window_start, exp_window_end = _expiration_window(stock_date)
 
-    expirations = _pick_expiration(chain, last_row["Date"])
+    if chain_snapshot_date is not None and chain_snapshot_date < stock_date:
+        stale_days = int((stock_date - chain_snapshot_date).days)
+        msg = (
+            f"WARNING {ticker.upper()}: option snapshot {chain_folder} "
+            f"({chain_snapshot_date.date()}) is {stale_days}d behind stock ({stock_date.date()}). "
+            "Refresh F:/inputs/options/log to get current-month expirations."
+        )
+        print(msg)
+
+    in_window = _expirations_in_forward_window(chain, exp_anchor)
+    if not in_window:
+        print(
+            f"WARNING {ticker.upper()}: no expirations inside "
+            f"{exp_window_start.date()} – {exp_window_end.date()} window."
+        )
+
+    try:
+        expirations = _pick_expiration(chain, exp_anchor)
+    except ValueError as exc:
+        coverage = data_loader.summarize_option_coverage(ticker, stock_date=stock_date)
+        report = data_loader.format_option_coverage_report(
+            coverage, window_end=exp_window_end.date()
+        )
+        raise ValueError(f"{exc}\n\n{report}") from exc
+
     if verbose:
         print("Available expirations:", available_expirations(chain))
+        print(f"Chain snapshot: {chain_folder} ({chain_snapshot_date})")
+        print(
+            f"Expiration window: {exp_window_start.date()} – {exp_window_end.date()} "
+            f"({FORWARD_EXPIRATION_DAYS}d forward from stock)"
+        )
         print(f"Using expiration: {expirations}")
 
     chain_f, expirations = _filter_chain_with_expiration_fallback(
-        chain, spot=spot, stock_date=last_row["Date"], strike_window_pct=0.10
+        chain, spot=spot, reference_date=exp_anchor, strike_window_pct=0.10
     )
-    if verbose and expirations != _pick_expiration(chain, last_row["Date"]):
+    if verbose and expirations != _pick_expiration(chain, exp_anchor):
         print(f"Fallback expiration with strikes in window: {expirations}")
+
+    exp_ts = pd.to_datetime(expirations, format="%a %b %d %Y", errors="coerce")
+    expiration_in_forward_window = bool(
+        pd.notna(exp_ts) and exp_window_start <= exp_ts.normalize() <= exp_window_end
+    )
+    expiration_expired_vs_stock = bool(pd.notna(exp_ts) and exp_ts < stock_date)
 
     atr = compute_atr(stock, n=14)
     hv = compute_hv(stock, n=20)
@@ -286,9 +387,24 @@ def compute_envelope_metrics(
 
     zone = _classify_zone(airspeed, load, turbulence)
 
+    call_wall_atr = abs(call_wall - spot) / (atr + 1e-9) if np.isfinite(call_wall) else float(np.nan)
+    put_wall_atr = abs(spot - put_wall) / (atr + 1e-9) if np.isfinite(put_wall) else float(np.nan)
+    wall_dists = [d for d in (call_wall_atr, put_wall_atr) if np.isfinite(d)]
+    nearest_wall_atr = float(min(wall_dists)) if wall_dists else float(np.nan)
+
+    iv_hv_ratio = iv / (hv + 1e-9) if np.isfinite(iv) and np.isfinite(hv) and hv > 0 else float(np.nan)
+
     return {
         "ticker": ticker.upper(),
         "stock_date": last_row["Date"],
+        "chain_snapshot": chain_folder,
+        "chain_snapshot_date": chain_snapshot_date,
+        "expiration_anchor_date": exp_anchor,
+        "expiration_window_start": exp_window_start,
+        "expiration_window_end": exp_window_end,
+        "forward_expiration_days": FORWARD_EXPIRATION_DAYS,
+        "expiration_in_forward_window": expiration_in_forward_window,
+        "expiration_expired_vs_stock": expiration_expired_vs_stock,
         "expiration": expirations,
         "spot": spot,
         "flip": flip,
@@ -298,6 +414,8 @@ def compute_envelope_metrics(
         "hv": hv,
         "iv_atm": iv,
         "iv_minus_hv_pp": iv_hv,
+        "iv_hv_ratio": iv_hv_ratio,
+        "nearest_wall_atr": nearest_wall_atr,
         "airspeed": airspeed,
         "thrust": thrust,
         "load_factor": load,
@@ -307,16 +425,8 @@ def compute_envelope_metrics(
 
 
 def load_tickers(tickers_file: Path | str = TICKERS_JSON) -> list[str]:
-    path = Path(tickers_file)
-    with path.open(encoding="utf-8") as f:
-        data = json.load(f)
-    tickers = []
-    for entry in data.get("tickers", []):
-        if isinstance(entry, (list, tuple)) and entry:
-            tickers.append(str(entry[0]).upper())
-        elif isinstance(entry, str):
-            tickers.append(entry.upper())
-    return tickers
+    """All symbols from tickers.json (F:/inputs/tickers.json by default)."""
+    return data_loader.load_tickers(tickers_file)
 
 
 def rank_envelope_rows(rows: list[dict]) -> pd.DataFrame:
@@ -333,10 +443,9 @@ def rank_envelope_rows(rows: list[dict]) -> pd.DataFrame:
     return df
 
 
-def run_universal(
+def scan_all_tickers(
     tickers_file: Path | str = TICKERS_JSON,
-    output_csv: Path | str = "flight_envelope_universal.csv",
-) -> pd.DataFrame:
+) -> tuple[list[dict], list[tuple[str, str]]]:
     tickers = load_tickers(tickers_file)
     print(f"Scanning {len(tickers)} tickers from {tickers_file}...")
 
@@ -353,6 +462,111 @@ def run_universal(
             errors.append((ticker, str(exc)))
             print(f"SKIP ({exc})")
 
+    return rows, errors
+
+
+def plot_aggregate_snapshot(
+    rows: list[dict],
+    output_path: Path | str = DEFAULT_SNAPSHOT_PNG,
+) -> Path:
+    """Multi-ticker scatter chart (matches legacy agg_flight_envelope_snapshot.png style)."""
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    fig, ax = plt.subplots(figsize=(10, 8))
+    points: list[dict] = []
+    skipped: list[str] = []
+
+    for row in rows:
+        x = row.get("airspeed")
+        y_raw = row.get("iv_hv_ratio")
+        if not np.isfinite(x) or not np.isfinite(y_raw):
+            skipped.append(row.get("ticker", "?"))
+            continue
+        points.append({
+            "ticker": row["ticker"],
+            "x": float(x),
+            "y_raw": float(y_raw),
+            "y_display": min(float(y_raw), 5.0),
+            "nearest_wall_atr": row.get("nearest_wall_atr"),
+            "iv": row.get("iv_atm"),
+            "hv": row.get("hv"),
+            "spot": row.get("spot"),
+            "flip": row.get("flip"),
+            "put_wall": row.get("put_wall"),
+            "call_wall": row.get("call_wall"),
+            "zone": row.get("zone"),
+        })
+
+    if skipped:
+        print(f"Chart skipped {len(skipped)} tickers with invalid coordinates: {', '.join(skipped)}")
+
+    if not points:
+        plt.close(fig)
+        raise ValueError("No valid data points to plot for aggregate snapshot.")
+
+    ax.set_xlim(0, 5)
+    ax.set_ylim(0, 3)
+
+    ax.axvspan(1.5, 5, ymin=0, ymax=1.2 / 3.0, alpha=0.12, color="green", zorder=0)
+    ax.axvspan(0.8, 1.5, ymin=0, ymax=2.0 / 3.0, alpha=0.08, color="yellow", zorder=0)
+    ax.axvspan(0, 0.8, ymin=0, ymax=1, alpha=0.12, color="red", zorder=0)
+    ax.axhspan(2.0, 3.0, xmin=0, xmax=1, alpha=0.12, color="red", zorder=0)
+
+    ax.grid(True, alpha=0.3, linestyle="-", linewidth=0.5, color="lightgrey", zorder=1)
+    ax.set_axisbelow(False)
+    ax.set_facecolor("white")
+
+    for p in points:
+        ax.scatter(p["x"], p["y_display"], s=100, alpha=0.7, edgecolors="black", linewidths=1.5, zorder=4)
+        label = p["ticker"]
+        wall = p["nearest_wall_atr"]
+        if wall is not None and np.isfinite(wall):
+            label = f"{p['ticker']} (w={wall:.2f}ATR)"
+        ax.annotate(
+            label,
+            xy=(p["x"], p["y_display"]),
+            xytext=(5, 5),
+            textcoords="offset points",
+            fontsize=9,
+            fontweight="bold",
+            arrowprops=dict(arrowstyle="->", lw=1, color="black", alpha=0.6),
+            zorder=5,
+        )
+        if p["y_raw"] > 5.0:
+            ax.plot(p["x"], min(p["y_display"], 2.95), "r^", markersize=10, alpha=0.8, zorder=5)
+
+    fig.suptitle("Option Flight Envelope (Snapshot)", fontsize=14, fontweight="bold", y=0.98)
+    ax.set_xlabel("Structural Airspeed = |spot - flip| / ATR", fontsize=11)
+    ax.set_ylabel("Load Factor = Risk proxy (IV/HV or custom)", fontsize=11)
+
+    info_text = [
+        f"{len(points)} tickers plotted",
+        "Structural airspeed x = |spot - flip| / ATR",
+        "Load proxy y = IV/HV",
+        "Wall distance shown in labels (w=X.XXATR)",
+    ]
+    ax.text(
+        0.02, 0.98, "\n".join(info_text),
+        transform=ax.transAxes, fontsize=9,
+        verticalalignment="top", horizontalalignment="left",
+        family="monospace",
+    )
+    fig.text(0.5, 0.94, f"{len(points)} tickers", fontsize=10, ha="center", va="bottom")
+
+    plt.tight_layout(rect=[0, 0, 1, 0.92])
+    fig.savefig(output_path, dpi=160, bbox_inches="tight")
+    plt.close(fig)
+
+    print(f"[SUCCESS] Aggregate snapshot saved to: {output_path.resolve()}")
+    return output_path
+
+
+def run_universal(
+    tickers_file: Path | str = TICKERS_JSON,
+    output_csv: Path | str = "flight_envelope_universal.csv",
+) -> pd.DataFrame:
+    rows, errors = scan_all_tickers(tickers_file)
     ranked = rank_envelope_rows(rows)
     output_path = Path(output_csv)
     ranked.to_csv(output_path, index=False)
@@ -365,6 +579,30 @@ def run_universal(
             print(f"  {ticker}: {msg}")
 
     return ranked
+
+
+def run_all_charts(
+    tickers_file: Path | str = TICKERS_JSON,
+    output_png: Path | str = DEFAULT_SNAPSHOT_PNG,
+    output_csv: Path | str | None = None,
+) -> tuple[list[dict], Path]:
+    rows, errors = scan_all_tickers(tickers_file)
+
+    if output_csv:
+        ranked = rank_envelope_rows(rows)
+        csv_path = Path(output_csv)
+        ranked.to_csv(csv_path, index=False)
+        print(f"[SUCCESS] Ranked table saved to: {csv_path.resolve()}")
+
+    chart_path = plot_aggregate_snapshot(rows, output_png)
+
+    print(f"Processed: {len(rows)} ok, {len(errors)} skipped")
+    if errors:
+        print("\nSkipped tickers:")
+        for ticker, msg in errors:
+            print(f"  {ticker}: {msg}")
+
+    return rows, chart_path
 
 
 # ----------------------------
@@ -447,6 +685,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Scan all tickers in tickers.json and save a ranked CSV (no charts)",
     )
     parser.add_argument(
+        "--all-charts",
+        action="store_true",
+        help="Scan all tickers and save one aggregate snapshot PNG (legacy multi-ticker chart)",
+    )
+    parser.add_argument(
         "--tickers-file",
         default=str(TICKERS_JSON),
         help=f"Path to tickers.json (default: {TICKERS_JSON})",
@@ -454,7 +697,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--output",
         default="flight_envelope_universal.csv",
-        help="CSV output path for --universal mode",
+        help="CSV output path for --universal (or with --all-charts if both flags are set)",
+    )
+    parser.add_argument(
+        "--chart-output",
+        default=str(DEFAULT_SNAPSHOT_PNG),
+        help=f"PNG output path for --all-charts (default: {DEFAULT_SNAPSHOT_PNG})",
     )
     parser.add_argument(
         "--html",
@@ -467,8 +715,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
+    if args.universal and args.all_charts:
+        run_all_charts(
+            tickers_file=args.tickers_file,
+            output_png=args.chart_output,
+            output_csv=args.output,
+        )
+        return 0
+
     if args.universal:
         run_universal(tickers_file=args.tickers_file, output_csv=args.output)
+        return 0
+
+    if args.all_charts:
+        run_all_charts(
+            tickers_file=args.tickers_file,
+            output_png=args.chart_output,
+            output_csv=None,
+        )
         return 0
 
     fig, summary = build_envelope(args.ticker.upper())

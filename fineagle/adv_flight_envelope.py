@@ -12,7 +12,18 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 
-import data_loader  # <- your attached module :contentReference[oaicite:2]{index=2}
+import data_loader
+
+from flight_envelope import (
+    FORWARD_EXPIRATION_DAYS,
+    _expiration_anchor_date,
+    _expiration_window,
+    _filter_chain_with_expiration_fallback,
+    compute_flip,
+    compute_walls,
+    current_iv,
+    normalize_chain,
+)
 
 
 @dataclass
@@ -118,142 +129,55 @@ def _to_float(s):
     return pd.to_numeric(s, errors="coerce")
 
 
-def _normalize_chain(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Normalize option chain columns (matches flight_envelope.py exactly).
-    Expects your quotedata shape: call columns then put columns.
-    We only need: Strike, Call/Put OI, Call/Put Gamma, Call/Put IV.
-    """
-    x = df.copy()
-    x["Strike"] = _to_float(x["Strike"])
-    
-    # Call side - use direct column access like flight_envelope.py
-    x["call_oi"] = _to_float(x["Open Interest"])
-    x["call_gamma"] = _to_float(x["Gamma"])
-    x["call_iv"] = _to_float(x["IV"])
-    
-    # Put side - check for duplicate column names (pandas adds .1, .2, etc.)
-    # Many chain dumps duplicate column names; pandas will name them with .1, .2 depending on read
-    for cand in ["Open Interest.1", "Open Interest_1", "Open Interest.2"]:
-        if cand in x.columns:
-            x["put_oi"] = _to_float(x[cand])
-            break
-    else:
-        x["put_oi"] = pd.Series(dtype=float)
-    
-    for cand in ["Gamma.1", "Gamma_1", "Gamma.2"]:
-        if cand in x.columns:
-            x["put_gamma"] = _to_float(x[cand])
-            break
-    else:
-        x["put_gamma"] = pd.Series(dtype=float)
-    
-    for cand in ["IV.1", "IV_1", "IV.2"]:
-        if cand in x.columns:
-            x["put_iv"] = _to_float(x[cand])
-            break
-    else:
-        x["put_iv"] = pd.Series(dtype=float)
-    
-    # If any are missing, create them as NaN (like flight_envelope.py)
-    for col in ["put_oi", "put_gamma", "put_iv"]:
-        if col not in x.columns:
-            x[col] = np.nan
-    
-    return x.dropna(subset=["Strike"])
-
-
-def _compute_flip(chain: pd.DataFrame, spot: float) -> float:
-    """Compute flip point from option chain (gamma flip)."""
-    c = chain.copy()
-    c["net_g"] = (c.get("call_gamma", pd.Series()).fillna(0) * c.get("call_oi", pd.Series()).fillna(0)) - \
-                 (c.get("put_gamma", pd.Series()).fillna(0) * c.get("put_oi", pd.Series()).fillna(0))
-    
-    g = c.groupby("Strike", as_index=False)["net_g"].sum().sort_values("Strike")
-    strikes = g["Strike"].values
-    net = g["net_g"].values
-    
-    s = np.sign(net)
-    change = np.where(np.diff(s) != 0)[0]
-    if len(change):
-        mids = (strikes[change] + strikes[change + 1]) / 2.0
-        return float(mids[int(np.argmin(np.abs(mids - spot)))])
-    
-    return float(strikes[int(np.argmin(np.abs(net)))])
-
-
-def _current_iv(chain: pd.DataFrame, spot: float) -> float:
-    """
-    ATM IV proxy: take strikes nearest spot; average call/put IV.
-    IV values in CSV are stored as decimals (e.g. 0.1369 = 13.69%); convert to percentage.
-    """
-    c = chain.copy()
-    c["dist"] = np.abs(c["Strike"] - spot)
-    atm = c.nsmallest(3, "dist")
-    
-    # Get call_iv and put_iv values (they should exist after normalization)
-    call_ivs = atm["call_iv"].dropna() if "call_iv" in atm.columns else pd.Series(dtype=float)
-    put_ivs = atm["put_iv"].dropna() if "put_iv" in atm.columns else pd.Series(dtype=float)
-    
-    # Combine and average
-    vals = pd.concat([call_ivs, put_ivs], ignore_index=True).dropna()
-    
-    if len(vals) == 0:
-        print(f"WARNING: No IV values found for spot={spot:.2f}")
-        return float(np.nan)
-    
-    # IV values are in decimal format (0.1369), convert to percentage (13.69)
-    iv_mean_decimal = float(vals.mean())
-    iv_mean_percent = iv_mean_decimal * 100.0
-    
-    print(f"DEBUG IV: spot={spot:.2f}, found {len(vals)} IV values")
-    print(f"  Raw decimal mean: {iv_mean_decimal:.4f}, converted to percent: {iv_mean_percent:.2f}%")
-    print(f"  call_iv samples (decimal): {call_ivs.head(3).tolist() if len(call_ivs) > 0 else 'none'}")
-    print(f"  put_iv samples (decimal): {put_ivs.head(3).tolist() if len(put_ivs) > 0 else 'none'}")
-    
-    return iv_mean_percent
-
-
 def compute_envelope_for_ticker(
     ticker: str,
     out_dir: Path,
     make_charts: bool = False,
 ) -> Dict:
-    stock_df = data_loader.load_stock_data(ticker)  # :contentReference[oaicite:3]{index=3}
-    spot = float(data_loader.get_latest_price(ticker))  # :contentReference[oaicite:4]{index=4}
+    stock_df = data_loader.load_stock_data(ticker)
+    last_row = stock_df.iloc[-1]
+    if "Close/Last" in last_row:
+        spot = float(last_row["Close/Last"])
+    else:
+        spot = float(last_row["Close"])
+    stock_date = last_row["Date"] if "Date" in last_row else None
 
     hv20 = compute_hv20(stock_df)
     atr14 = compute_atr14_close_to_close(stock_df)
 
-    chain_date = data_loader.get_most_recent_option_date(ticker)  # :contentReference[oaicite:5]{index=5}
-    chain_df = data_loader.load_option_chain_data(ticker)  # :contentReference[oaicite:6]{index=6}
+    stock_ts = pd.to_datetime(stock_date).normalize()
+    chain_df, chain_date, chain_snapshot_date = data_loader.load_option_chain_snapshot(
+        ticker, as_of_stock_date=stock_ts
+    )
 
-    walls = find_near_spot_walls(chain_df, spot)
-    
-    # Debug: check raw chain columns before normalization
-    print(f"DEBUG {ticker}: Raw chain columns: {chain_df.columns.tolist()[:10]}...")
-    if "IV" in chain_df.columns:
-        sample_raw_iv = chain_df["IV"].dropna().head(3)
-        print(f"DEBUG {ticker}: Raw IV column sample: {sample_raw_iv.tolist()}")
-    
-    # Normalize chain and compute flip/IV
-    chain_norm = _normalize_chain(chain_df)
-    
-    if len(chain_norm) == 0:
-        print(f"WARNING: Empty chain after normalization for {ticker}")
-        flip = spot
-        iv = float(np.nan)
-    else:
-        # Debug: print column names to verify IV columns exist
-        print(f"DEBUG {ticker}: Normalized chain columns: {[c for c in chain_norm.columns if 'iv' in c.lower()]}")
-        if "call_iv" in chain_norm.columns:
-            sample_iv = chain_norm["call_iv"].dropna()
-            if len(sample_iv) > 0:
-                print(f"DEBUG {ticker}: Normalized call_iv sample: {sample_iv.head(5).tolist()}")
-                print(f"DEBUG {ticker}: call_iv stats: min={sample_iv.min():.2f}, max={sample_iv.max():.2f}, mean={sample_iv.mean():.2f}")
-        
-        flip = _compute_flip(chain_norm, spot)
-        iv = _current_iv(chain_norm, spot)
+    exp_anchor = _expiration_anchor_date(stock_ts)
+    exp_window_start, exp_window_end = _expiration_window(stock_ts)
+    if chain_snapshot_date is not None and chain_snapshot_date < stock_ts:
+        stale_days = int((stock_ts - chain_snapshot_date).days)
+        print(
+            f"WARNING {ticker.upper()}: option snapshot {chain_date} "
+            f"({chain_snapshot_date.date()}) is {stale_days}d behind stock ({stock_ts.date()})."
+        )
+
+    chain_norm = normalize_chain(chain_df)
+    chain_f, expiration = _filter_chain_with_expiration_fallback(
+        chain_norm, spot=spot, reference_date=exp_anchor, strike_window_pct=0.10
+    )
+    print(
+        f"{ticker.upper()}: chain snapshot={chain_date} ({chain_snapshot_date}), "
+        f"exp window={exp_window_start.date()}–{exp_window_end.date()}, expiration={expiration}"
+    )
+
+    put_wall_strike, call_wall_strike = compute_walls(chain_f)
+    walls = WallResult(
+        put_wall_strike,
+        call_wall_strike,
+        0.10,
+        "max_OI_near_spot_expiration_filtered",
+    )
+
+    flip = compute_flip(chain_f, spot=spot)
+    iv = current_iv(chain_f, spot=spot)
     
     # Compute flight envelope coordinates
     # X: Structural Airspeed = |spot - flip| / ATR
@@ -287,8 +211,14 @@ def compute_envelope_for_ticker(
 
     result = {
         "ticker": ticker.upper(),
-        "as_of_stock_date": str(stock_df["Date"].iloc[-1]) if "Date" in stock_df.columns and len(stock_df) else None,
+        "as_of_stock_date": str(stock_date) if stock_date is not None else None,
         "as_of_chain_date": chain_date,
+        "chain_snapshot_date": str(chain_snapshot_date.date()) if chain_snapshot_date is not None else None,
+        "expiration_anchor_date": str(exp_anchor.date()),
+        "expiration_window_start": str(exp_window_start.date()),
+        "expiration_window_end": str(exp_window_end.date()),
+        "forward_expiration_days": FORWARD_EXPIRATION_DAYS,
+        "expiration": expiration,
         "spot": spot,
         "flip": flip,
         "iv": iv,
@@ -545,23 +475,10 @@ def run_batch(
     return all_results
 
 
-def load_tickers() -> list[str]:
-    """Load ticker symbols from shared JSON file."""
-    # Path to shared tickers.json file (relative to this script's location)
-    script_dir = Path(__file__).parent
-    tickers_json = script_dir.parent.parent / "tickers.json"
-    
-    if not tickers_json.exists():
-        raise FileNotFoundError(f"Tickers file not found: {tickers_json}")
-    
-    with open(tickers_json, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    
-    # Extract just the ticker symbols (first element of each [symbol, type] pair)
-    return [ticker[0] for ticker in data["tickers"]]
-
-
 if __name__ == "__main__":
-    # Load tickers from shared tickers.json file
-    tickers = load_tickers()
+    tickers = data_loader.load_tickers()
+    print(
+        f"Running flight envelope batch for {len(tickers)} tickers "
+        f"from {data_loader.DEFAULT_TICKERS_JSON}"
+    )
     run_batch(tickers, Path("output/flight_envelopes.json"), make_charts=True)
