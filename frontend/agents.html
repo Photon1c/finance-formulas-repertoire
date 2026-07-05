@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agent Office Plugin</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #d2b48c; /* Tan floor color */
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+        }
+        .office {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            background: repeating-linear-gradient(
+                45deg,
+                #c4a484,
+                #c4a484 10px,
+                #d2b48c 10px,
+                #d2b48c 20px
+            ); /* Pixelated floor tiles */
+        }
+        .desk {
+            position: absolute;
+            width: 100px;
+            height: 60px;
+            background-color: #8b4513; /* Brown desk */
+            border: 2px solid #5d2e0a;
+            border-radius: 5px;
+        }
+        .desk-label {
+            position: absolute;
+            bottom: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #333;
+            font-size: 12px;
+            text-align: center;
+        }
+        .agent {
+            position: absolute;
+            top: -40px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 30px;
+            height: 40px;
+            background-color: #90ee90; /* Green body */
+            border-radius: 50% 50% 0 0;
+        }
+        .agent-head {
+            position: absolute;
+            top: -15px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 20px;
+            height: 20px;
+            background-color: #ffd700;
+            border-radius: 50%;
+        }
+        .agent-arm {
+            position: absolute;
+            top: 10px;
+            width: 10px;
+            height: 20px;
+            background-color: #90ee90;
+            transform-origin: top;
+        }
+        .agent-arm.left {
+            left: -10px;
+            animation: wave 2s infinite alternate;
+        }
+        .agent-arm.right {
+            right: -10px;
+            animation: wave 2s infinite alternate-reverse;
+        }
+        @keyframes wave {
+            0% { transform: rotate(-20deg); }
+            100% { transform: rotate(20deg); }
+        }
+        .speech-bubble {
+            position: absolute;
+            top: -60px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: white;
+            border: 1px solid black;
+            border-radius: 10px;
+            padding: 5px;
+            font-size: 10px;
+            white-space: nowrap;
+            display: none;
+        }
+        .progress-bar {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            width: 80px;
+            height: 5px;
+            background: #ccc;
+        }
+        .progress-fill {
+            height: 100%;
+            background: #00ff00;
+            width: 0;
+            transition: width 5s linear;
+        }
+        .skill-notification {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: purple;
+            color: white;
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 14px;
+            z-index: 10;
+            display: none;
+        }
+        .inbox {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #8b4513;
+            color: white;
+            padding: 10px;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        .inbox-popup {
+            position: absolute;
+            bottom: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #333;
+            color: white;
+            padding: 10px;
+            border-radius: 5px;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="office">
+        <div class="skill-notification" id="skill-notif">Skill activated: Planning</div>
+        
+        <!-- Desks and Agents -->
+        <div class="desk" style="left: 20%; top: 40%;">
+            <div class="desk-label">Researcher</div>
+            <div class="agent">
+                <div class="agent-head"></div>
+                <div class="agent-arm left"></div>
+                <div class="agent-arm right"></div>
+            </div>
+            <div class="speech-bubble">Activating skill: Planning</div>
+            <div class="progress-bar"><div class="progress-fill"></div></div>
+        </div>
+        
+        <div class="desk" style="left: 40%; top: 40%;">
+            <div class="desk-label">Coder</div>
+            <div class="agent">
+                <div class="agent-head"></div>
+                <div class="agent-arm left"></div>
+                <div class="agent-arm right"></div>
+            </div>
+            <div class="speech-bubble">Working...</div>
+            <div class="progress-bar"><div class="progress-fill"></div></div>
+        </div>
+        
+        <div class="desk" style="left: 60%; top: 40%;">
+            <div class="desk-label">Reviewer</div>
+            <div class="agent">
+                <div class="agent-head"></div>
+                <div class="agent-arm left"></div>
+                <div class="agent-arm right"></div>
+            </div>
+            <div class="speech-bubble">Reviewing work</div>
+            <div class="progress-bar"><div class="progress-fill"></div></div>
+        </div>
+        
+        <div class="desk" style="left: 80%; top: 40%;">
+            <div class="desk-label">Artist</div>
+            <div class="agent">
+                <div class="agent-head"></div>
+                <div class="agent-arm left"></div>
+                <div class="agent-arm right"></div>
+            </div>
+            <div class="speech-bubble">Creating visuals</div>
+            <div class="progress-bar"><div class="progress-fill"></div></div>
+        </div>
+        
+        <div class="inbox" id="inbox">YOUR INBOX</div>
+        <div class="inbox-popup" id="inbox-popup">No results yet</div>
+    </div>
+
+    <script>
+        // Simple animations and interactions
+        const agents = document.querySelectorAll('.agent');
+        const bubbles = document.querySelectorAll('.speech-bubble');
+        const progresses = document.querySelectorAll('.progress-fill');
+        const skillNotif = document.getElementById('skill-notif');
+        const inbox = document.getElementById('inbox');
+        const inboxPopup = document.getElementById('inbox-popup');
+
+        // Show random speech bubbles
+        setInterval(() => {
+            bubbles.forEach(bubble => {
+                if (Math.random() > 0.5) {
+                    bubble.style.display = 'block';
+                } else {
+                    bubble.style.display = 'none';
+                }
+            });
+        }, 2000);
+
+        // Progress bars simulate work
+        progresses.forEach(progress => {
+            setInterval(() => {
+                progress.style.width = '0%';
+                setTimeout(() => {
+                    progress.style.width = '100%';
+                }, 100);
+            }, 6000);
+        });
+
+        // Skill notification flash
+        setInterval(() => {
+            skillNotif.style.display = 'block';
+            setTimeout(() => {
+                skillNotif.style.display = 'none';
+            }, 3000);
+        }, 10000);
+
+        // Inbox toggle
+        inbox.addEventListener('click', () => {
+            inboxPopup.style.display = inboxPopup.style.display === 'none' ? 'block' : 'none';
+            // Simulate adding results
+            if (Math.random() > 0.7) {
+                inboxPopup.innerText = 'Task complete: Report generated!';
+            } else {
+                inboxPopup.innerText = 'No results yet';
+            }
+        });
+
+        // Add a new agent dynamically (for fun)
+        function addNewAgent(role, leftPos) {
+            const newDesk = document.createElement('div');
+            newDesk.className = 'desk';
+            newDesk.style.left = leftPos + '%';
+            newDesk.style.top = '60%';
+            newDesk.innerHTML = `
+                <div class="desk-label">${role}</div>
+                <div class="agent">
+                    <div class="agent-head"></div>
+                    <div class="agent-arm left"></div>
+                    <div class="agent-arm right"></div>
+                </div>
+                <div class="speech-bubble">Hired!</div>
+                <div class="progress-bar"><div class="progress-fill"></div></div>
+            `;
+            document.querySelector('.office').appendChild(newDesk);
+        }
+
+        // Hire a new agent after 5 seconds
+        setTimeout(() => {
+            addNewAgent('Planner', 50);
+        }, 5000);
+    </script>
+</body>
+</html>

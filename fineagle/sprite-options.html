@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Option Chain Sprites (CSS3D)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    html, body { height: 100%; margin: 0; overflow: hidden; background: #0b0d12; font-family: ui-sans-serif, system-ui, -apple-system; }
+    #ui {
+      position: fixed; top: 12px; left: 12px; z-index: 10;
+      background: rgba(10, 12, 18, 0.75); border: 1px solid rgba(255,255,255,0.08);
+      backdrop-filter: blur(10px);
+      border-radius: 12px; padding: 10px 12px; color: #e9eefc;
+      width: min(520px, calc(100vw - 24px));
+      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    }
+    #ui .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+    #ui label { font-size: 12px; opacity: 0.9; }
+    #ui input[type="file"] { width: 100%; }
+    #ui select, #ui input[type="range"] {
+      background: rgba(255,255,255,0.06); color: #e9eefc;
+      border: 1px solid rgba(255,255,255,0.10); border-radius: 10px;
+      padding: 6px 8px; outline: none;
+    }
+    #ui .chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 10px; border-radius: 999px;
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.10);
+      font-size: 12px;
+    }
+    #ui .hint { font-size: 12px; opacity: 0.8; line-height: 1.25; }
+    #ui .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; font-size: 12px; }
+    #stage { position: fixed; inset: 0; }
+    .sprite {
+      width: 170px;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.06);
+      box-shadow: 0 10px 22px rgba(0,0,0,0.35);
+      padding: 10px 10px 9px 10px;
+      color: #eef3ff;
+      pointer-events: auto;
+      user-select: none;
+      transform-style: preserve-3d;
+    }
+    .sprite.call { border-color: rgba(80, 255, 170, 0.22); }
+    .sprite.put  { border-color: rgba(255, 90, 120, 0.22); }
+
+    .topline { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+    .sym { font-weight: 650; letter-spacing: 0.2px; }
+    .tag {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(0,0,0,0.25);
+      opacity: 0.95;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 10px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+    .k { opacity: 0.78; }
+    .v { text-align: right; font-variant-numeric: tabular-nums; }
+    .sub { margin-top: 8px; font-size: 11px; opacity: 0.78; }
+    .sub .mono { font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <div class="row">
+      <div style="flex: 1 1 320px;">
+        <label>Upload option chain CSV</label>
+        <input id="file" type="file" accept=".csv,text/csv" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="chip">
+        <label for="metric">Y metric</label>
+        <select id="metric">
+          <option value="iv_put">IV (puts)</option>
+          <option value="iv_call">IV (calls)</option>
+          <option value="delta_put">Delta (puts)</option>
+          <option value="delta_call">Delta (calls)</option>
+          <option value="gamma_put">Gamma (puts)</option>
+          <option value="gamma_call">Gamma (calls)</option>
+          <option value="oi_put">Open Interest (puts)</option>
+          <option value="oi_call">Open Interest (calls)</option>
+          <option value="vol_put">Volume (puts)</option>
+          <option value="vol_call">Volume (calls)</option>
+          <option value="bid_put">Bid (puts)</option>
+          <option value="bid_call">Bid (calls)</option>
+          <option value="ask_put">Ask (puts)</option>
+          <option value="ask_call">Ask (calls)</option>
+          <option value="spread_put">Ask-Bid (puts)</option>
+          <option value="spread_call">Ask-Bid (calls)</option>
+        </select>
+      </div>
+
+      <div class="chip">
+        <label><input id="showCalls" type="checkbox" checked /> Calls</label>
+      </div>
+      <div class="chip">
+        <label><input id="showPuts" type="checkbox" checked /> Puts</label>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="chip" style="flex: 1 1 220px;">
+        <label for="xScale">Strike scale</label>
+        <input id="xScale" type="range" min="0.2" max="6" step="0.1" value="2.0" />
+        <span id="xScaleVal" class="mono">2.0</span>
+      </div>
+      <div class="chip" style="flex: 1 1 220px;">
+        <label for="yScale">Metric scale</label>
+        <input id="yScale" type="range" min="0.2" max="12" step="0.1" value="2.5" />
+        <span id="yScaleVal" class="mono">2.5</span>
+      </div>
+      <div class="chip" style="flex: 1 1 220px;">
+        <label for="zScale">DTE scale</label>
+        <input id="zScale" type="range" min="0.2" max="10" step="0.1" value="1.5" />
+        <span id="zScaleVal" class="mono">1.5</span>
+      </div>
+    </div>
+
+    <div class="hint">
+      Controls: drag to orbit • scroll to zoom • right-drag to pan<br/>
+      Mapping: <span class="mono">X=strike</span>, <span class="mono">Z=DTE</span>, <span class="mono">Y=metric</span>.
+    </div>
+
+    <div class="row">
+      <div class="chip" style="flex: 1 1 220px;">
+        <label for="maxSprites">Max sprites</label>
+        <input id="maxSprites" type="range" min="100" max="5000" step="100" value="2000" />
+        <span id="maxSpritesVal" class="mono">2000</span>
+      </div>
+      <div class="chip">
+        <label><input id="enableCulling" type="checkbox" checked /> Frustum culling</label>
+      </div>
+    </div>
+
+    <div class="row">
+      <div id="status" class="mono" style="opacity:0.85;">No CSV loaded.</div>
+      <div id="perf" class="mono" style="opacity:0.7; margin-left: auto;">—</div>
+    </div>
+  </div>
+
+  <div id="stage"></div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.161.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.161.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { CSS3DRenderer, CSS3DObject, CSS3DSprite } from "three/addons/renderers/CSS3DRenderer.js";
+
+    // ----------- CSV schema (by column index) -----------
+    // Matches your sample header with duplicated names:
+    //  0 Expiration Date
+    //  1 Calls (symbol)
+    //  2 Call Last Sale
+    //  3 Call Net
+    //  4 Call Bid
+    //  5 Call Ask
+    //  6 Call Volume
+    //  7 Call IV
+    //  8 Call Delta
+    //  9 Call Gamma
+    // 10 Call Open Interest
+    // 11 Strike
+    // 12 Puts (symbol)
+    // 13 Put Last Sale
+    // 14 Put Net
+    // 15 Put Bid
+    // 16 Put Ask
+    // 17 Put Volume
+    // 18 Put IV
+    // 19 Put Delta
+    // 20 Put Gamma
+    // 21 Put Open Interest
+
+    const IDX = {
+      exp: 0,
+      callSym: 1, callLast: 2, callNet: 3, callBid: 4, callAsk: 5, callVol: 6, callIV: 7, callDelta: 8, callGamma: 9, callOI: 10,
+      strike: 11,
+      putSym: 12, putLast: 13, putNet: 14, putBid: 15, putAsk: 16, putVol: 17, putIV: 18, putDelta: 19, putGamma: 20, putOI: 21
+    };
+
+    // ----------- Three.js (CSS3D) setup -----------
+    const stage = document.getElementById("stage");
+    const renderer = new CSS3DRenderer();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.domElement.style.position = "absolute";
+    renderer.domElement.style.top = "0";
+    stage.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0d12);
+
+    // A light "grid" using CSS3D objects (simple planes as DOM elements)
+    // (kept minimal; you can remove if you want it cleaner)
+    const grid = makeGrid();
+    scene.add(grid);
+
+    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 1, 20000);
+    camera.position.set(0, 420, 900);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.screenSpacePanning = true;
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ----------- UI wiring -----------
+    const elFile = document.getElementById("file");
+    const elMetric = document.getElementById("metric");
+    const elShowCalls = document.getElementById("showCalls");
+    const elShowPuts = document.getElementById("showPuts");
+    const elXScale = document.getElementById("xScale");
+    const elYScale = document.getElementById("yScale");
+    const elZScale = document.getElementById("zScale");
+    const elXScaleVal = document.getElementById("xScaleVal");
+    const elYScaleVal = document.getElementById("yScaleVal");
+    const elZScaleVal = document.getElementById("zScaleVal");
+    const elStatus = document.getElementById("status");
+    const elPerf = document.getElementById("perf");
+    const elMaxSprites = document.getElementById("maxSprites");
+    const elMaxSpritesVal = document.getElementById("maxSpritesVal");
+    const elEnableCulling = document.getElementById("enableCulling");
+
+    let parsedRows = [];     // normalized rows
+    let spriteGroup = new THREE.Group();
+    scene.add(spriteGroup);
+    let allSprites = [];     // Store all sprite data for culling
+    let rebuildTimeout = null;
+    let lastCullTime = 0;
+    const CULL_INTERVAL = 100; // Update culling every 100ms
+
+    function syncScaleLabels() {
+      elXScaleVal.textContent = Number(elXScale.value).toFixed(1);
+      elYScaleVal.textContent = Number(elYScale.value).toFixed(1);
+      elZScaleVal.textContent = Number(elZScale.value).toFixed(1);
+      elMaxSpritesVal.textContent = Number(elMaxSprites.value);
+    }
+    syncScaleLabels();
+
+    // Throttled rebuild function
+    function throttledRebuild() {
+      if (rebuildTimeout) clearTimeout(rebuildTimeout);
+      rebuildTimeout = setTimeout(() => {
+        if (parsedRows.length) rebuildSprites();
+      }, 150); // Debounce 150ms
+    }
+
+    [elMetric, elShowCalls, elShowPuts, elXScale, elYScale, elZScale, elMaxSprites].forEach(el => {
+      el.addEventListener("input", () => {
+        syncScaleLabels();
+        if (parsedRows.length) throttledRebuild();
+      });
+    });
+
+      elFile.addEventListener("change", async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      elStatus.textContent = "Loading CSV...";
+      const text = await f.text();
+      parsedRows = parseOptionCSV(text);
+      const numExp = countUnique(parsedRows.map(r => r.expRaw));
+      elStatus.textContent = `Loaded ${parsedRows.length} strikes across ${numExp} expirations.`;
+      rebuildSprites();
+    });
+
+    // ----------- Core: build sprites with performance optimizations -----------
+    function rebuildSprites() {
+      const startTime = performance.now();
+      
+      // clear
+      scene.remove(spriteGroup);
+      spriteGroup = new THREE.Group();
+      scene.add(spriteGroup);
+      allSprites = []; // Clear sprite data
+
+      const showCalls = elShowCalls.checked;
+      const showPuts = elShowPuts.checked;
+      const metricKey = elMetric.value;
+      const maxSprites = Number(elMaxSprites.value);
+
+      const xScale = Number(elXScale.value) * 20;  // strike spacing
+      const yScale = Number(elYScale.value) * 60;  // metric height
+      const zScale = Number(elZScale.value) * 12;  // DTE spacing
+
+      // center strikes around 0
+      const strikes = parsedRows.map(r => r.strike).filter(isFinite);
+      const strikeMid = median(strikes);
+
+      // min exp for DTE baseline
+      const minExp = Math.min(...parsedRows.map(r => r.expMs).filter(isFinite));
+      const msPerDay = 24 * 60 * 60 * 1000;
+
+      // Build sprite data first (without creating DOM elements)
+      const spriteData = [];
+      for (const r of parsedRows) {
+        const x = (r.strike - strikeMid) * xScale;
+        const dte = Math.max(0, Math.round((r.expMs - minExp) / msPerDay));
+        const zBase = dte * zScale;
+
+        if (showCalls) {
+          const y = metricToY(r, metricKey, "call") * yScale;
+          const z = zBase + 80;
+          spriteData.push({ row: r, kind: "CALL", x, y, z, metricKey });
+        }
+
+        if (showPuts) {
+          const y = metricToY(r, metricKey, "put") * yScale;
+          const z = zBase - 80;
+          spriteData.push({ row: r, kind: "PUT", x, y, z, metricKey });
+        }
+      }
+
+      // Limit total sprites if needed
+      let spritesToCreate = spriteData;
+      if (spriteData.length > maxSprites) {
+        // Sample evenly across the data
+        const step = spriteData.length / maxSprites;
+        spritesToCreate = [];
+        for (let i = 0; i < spriteData.length; i += step) {
+          spritesToCreate.push(spriteData[Math.floor(i)]);
+        }
+        elStatus.textContent = `Showing ${spritesToCreate.length} of ${spriteData.length} sprites (max: ${maxSprites}).`;
+      }
+
+      // Create sprites in batches to avoid blocking
+      createSpritesBatch(spritesToCreate, 0, 50); // Create 50 at a time
+
+      const endTime = performance.now();
+      elPerf.textContent = `${spriteData.length} total • ${spritesToCreate.length} rendered • ${(endTime - startTime).toFixed(0)}ms`;
+    }
+
+    function createSpritesBatch(spriteData, startIdx, batchSize) {
+      const endIdx = Math.min(startIdx + batchSize, spriteData.length);
+      
+      for (let i = startIdx; i < endIdx; i++) {
+        const data = spriteData[i];
+        const s = makeContractSprite(data.row, data.kind, data.metricKey);
+        s.position.set(data.x, data.y, data.z);
+        spriteGroup.add(s);
+        allSprites.push({ sprite: s, position: new THREE.Vector3(data.x, data.y, data.z) });
+      }
+
+      // Continue with next batch if needed
+      if (endIdx < spriteData.length) {
+        requestAnimationFrame(() => {
+          createSpritesBatch(spriteData, endIdx, batchSize);
+        });
+      } else {
+        // All sprites created, update culling
+        updateFrustumCulling();
+      }
+    }
+
+    function updateFrustumCulling() {
+      if (!elEnableCulling.checked) {
+        // Show all sprites
+        allSprites.forEach(item => {
+          item.sprite.visible = true;
+        });
+        return;
+      }
+
+      const now = performance.now();
+      if (now - lastCullTime < CULL_INTERVAL) return;
+      lastCullTime = now;
+
+      // Distance threshold for culling (sprites beyond this are hidden)
+      // Scale with camera distance to show more when zoomed in
+      const cameraDistance = camera.position.length();
+      const maxDistance = cameraDistance * 1.5;
+      const minDistance = cameraDistance * 0.3; // Hide very close sprites that might be behind camera
+      const cameraPos = camera.position.clone();
+
+      let visibleCount = 0;
+      const tempVec = new THREE.Vector3();
+      
+      allSprites.forEach(item => {
+        const sprite = item.sprite;
+        const pos = item.position;
+        
+        // Calculate distance from camera
+        tempVec.copy(pos);
+        tempVec.sub(cameraPos);
+        const distance = tempVec.length();
+        
+        // Distance-based culling
+        if (distance > maxDistance || distance < minDistance) {
+          sprite.visible = false;
+          return;
+        }
+
+        // Project to screen space for viewport culling
+        tempVec.copy(pos);
+        tempVec.project(camera);
+        
+        // Check if projected position is within viewport (with margin for sprites)
+        const margin = 0.3; // Allow sprites slightly outside viewport
+        const inView = tempVec.x >= -1 - margin && tempVec.x <= 1 + margin &&
+                      tempVec.y >= -1 - margin && tempVec.y <= 1 + margin &&
+                      tempVec.z >= 0 && tempVec.z <= 1;
+        
+        sprite.visible = inView;
+        if (sprite.visible) visibleCount++;
+      });
+
+      elPerf.textContent = `${allSprites.length} total • ${visibleCount} visible`;
+    }
+
+    function metricToY(row, metricKey, side) {
+      // returns a normalized-ish value; scaling happens outside
+      const isCallMetric = metricKey.endsWith("_call");
+      const isPutMetric  = metricKey.endsWith("_put");
+
+      // If user picked a call metric but we’re rendering puts (or vice versa),
+      // we still return the side’s corresponding metric so the scene stays coherent.
+      const pickSide = side === "call" ? "call" : "put";
+
+      const val = getMetric(row, metricKey, pickSide);
+      if (!isFinite(val)) return 0;
+
+      // gentle normalization choices
+      if (metricKey.startsWith("iv_")) return clamp(val, 0, 6) / 3;       // IV can be >1 in your data; clamp for stability
+      if (metricKey.startsWith("delta_")) return clamp(val, -1, 1);       // delta in [-1,1]
+      if (metricKey.startsWith("gamma_")) return Math.sqrt(Math.max(0, val)) * 10;
+      if (metricKey.startsWith("oi_")) return Math.log10(1 + Math.max(0, val));
+      if (metricKey.startsWith("vol_")) return Math.log10(1 + Math.max(0, val));
+      if (metricKey.startsWith("bid_") || metricKey.startsWith("ask_") || metricKey.startsWith("spread_")) {
+        return Math.log10(1 + Math.max(0, val));
+      }
+      return val;
+    }
+
+    function getMetric(r, metricKey, side) {
+      const s = side; // "call" | "put"
+      switch (metricKey) {
+        case "iv_call": return r.call.iv;
+        case "iv_put": return r.put.iv;
+        case "delta_call": return r.call.delta;
+        case "delta_put": return r.put.delta;
+        case "gamma_call": return r.call.gamma;
+        case "gamma_put": return r.put.gamma;
+        case "oi_call": return r.call.oi;
+        case "oi_put": return r.put.oi;
+        case "vol_call": return r.call.vol;
+        case "vol_put": return r.put.vol;
+        case "bid_call": return r.call.bid;
+        case "bid_put": return r.put.bid;
+        case "ask_call": return r.call.ask;
+        case "ask_put": return r.put.ask;
+        case "spread_call": return safeSub(r.call.ask, r.call.bid);
+        case "spread_put": return safeSub(r.put.ask, r.put.bid);
+        default:
+          // fallback: side matching
+          return s === "call" ? r.call.iv : r.put.iv;
+      }
+    }
+
+    function makeContractSprite(row, kind /* CALL|PUT */, metricKey) {
+      const isCall = kind === "CALL";
+      const c = isCall ? row.call : row.put;
+
+      const el = document.createElement("div");
+      el.className = `sprite ${isCall ? "call" : "put"}`;
+
+      const top = document.createElement("div");
+      top.className = "topline";
+
+      const left = document.createElement("div");
+      left.innerHTML = `<div class="sym">${escapeHtml(row.underlyingGuess)} <span style="opacity:.8;">${row.strike.toFixed(2)}</span></div>`;
+
+      const right = document.createElement("div");
+      right.innerHTML = `<span class="tag">${kind}</span>`;
+
+      top.appendChild(left);
+      top.appendChild(right);
+      el.appendChild(top);
+
+      const grid = document.createElement("div");
+      grid.className = "grid";
+
+      // keep it compact: show “headline” + a few key greeks
+      addKV(grid, "Exp", row.expRaw);
+      addKV(grid, "DTE", String(row.dteGuess));
+
+      addKV(grid, "Bid", fmtNum(c.bid));
+      addKV(grid, "Ask", fmtNum(c.ask));
+
+      addKV(grid, "IV", fmtNum(c.iv));
+      addKV(grid, "Δ", fmtNum(c.delta));
+
+      addKV(grid, "Γ", fmtNum(c.gamma));
+      addKV(grid, "OI", fmtNum(c.oi, 0));
+
+      el.appendChild(grid);
+
+      const sub = document.createElement("div");
+      sub.className = "sub";
+      const focus = metricKey.replace("_call", "").replace("_put", "");
+      sub.innerHTML = `Y metric: <span class="mono">${focus}</span> • Contract: <span class="mono">${escapeHtml(c.sym || "")}</span>`;
+      el.appendChild(sub);
+
+      // CSS3DSprite makes it billboard toward camera (like the three.js example)
+      const obj = new CSS3DSprite(el);
+
+      // optional: scale sprites down slightly
+      obj.scale.set(0.9, 0.9, 0.9);
+
+      // simple hover affordance
+      el.addEventListener("mouseenter", () => el.style.background = "rgba(255,255,255,0.09)");
+      el.addEventListener("mouseleave", () => el.style.background = "rgba(255,255,255,0.06)");
+
+      return obj;
+    }
+
+    function addKV(parent, k, v) {
+      const kEl = document.createElement("div");
+      kEl.className = "k";
+      kEl.textContent = k;
+      const vEl = document.createElement("div");
+      vEl.className = "v";
+      vEl.textContent = v;
+      parent.appendChild(kEl);
+      parent.appendChild(vEl);
+    }
+
+    // ----------- CSV parsing (robust enough for your sample) -----------
+    function parseOptionCSV(csvText) {
+      const lines = csvText.split(/\r?\n/).filter(l => l.trim().length);
+      if (lines.length < 2) return [];
+
+      const header = splitCSVLine(lines[0]);
+      const rows = [];
+
+      for (let i = 1; i < lines.length; i++) {
+        const cols = splitCSVLine(lines[i]);
+        if (cols.length < 18) continue;
+
+        const expRaw = (cols[IDX.exp] || "").trim();
+        const expMs = parseExpToMs(expRaw);
+
+        const strike = toNum(cols[IDX.strike]);
+
+        const callSym = (cols[IDX.callSym] || "").trim();
+        const putSym  = (cols[IDX.putSym] || "").trim();
+
+        // Guess underlying from contract symbol prefix up to first digit (works for OPRA-ish strings like EWW260116C00025000)
+        const underlyingGuess = guessUnderlying(callSym || putSym);
+
+        const call = {
+          sym: callSym,
+          last: toNum(cols[IDX.callLast]),
+          net:  toNum(cols[IDX.callNet]),
+          bid:  toNum(cols[IDX.callBid]),
+          ask:  toNum(cols[IDX.callAsk]),
+          vol:  toNum(cols[IDX.callVol]),
+          iv:   toNum(cols[IDX.callIV]),
+          delta:toNum(cols[IDX.callDelta]),
+          gamma:toNum(cols[IDX.callGamma]),
+          oi:   toNum(cols[IDX.callOI])
+        };
+
+        const put = {
+          sym: putSym,
+          last: toNum(cols[IDX.putLast]),
+          net:  toNum(cols[IDX.putNet]),
+          bid:  toNum(cols[IDX.putBid]),
+          ask:  toNum(cols[IDX.putAsk]),
+          vol:  toNum(cols[IDX.putVol]),
+          iv:   toNum(cols[IDX.putIV]),
+          delta:toNum(cols[IDX.putDelta]),
+          gamma:toNum(cols[IDX.putGamma]),
+          oi:   toNum(cols[IDX.putOI])
+        };
+
+        // crude DTE guess for UI (based on local time at parse)
+        const now = Date.now();
+        const msPerDay = 24 * 60 * 60 * 1000;
+        const dteGuess = isFinite(expMs) ? Math.max(0, Math.round((expMs - now) / msPerDay)) : 0;
+
+        rows.push({ expRaw, expMs, strike, call, put, underlyingGuess, dteGuess });
+      }
+
+      // sort by expiration then strike for nicer spatial layout
+      rows.sort((a, b) => (a.expMs - b.expMs) || (a.strike - b.strike));
+      return rows;
+    }
+
+    // Minimal CSV splitter that respects quotes.
+    function splitCSVLine(line) {
+      const out = [];
+      let cur = "";
+      let inQ = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQ && line[i+1] === '"') { cur += '"'; i++; }
+          else inQ = !inQ;
+        } else if (ch === "," && !inQ) {
+          out.push(cur);
+          cur = "";
+        } else {
+          cur += ch;
+        }
+      }
+      out.push(cur);
+      return out.map(s => s.trim());
+    }
+
+    function parseExpToMs(expRaw) {
+      // Your input looks like: "Fri Jan 16 2026"
+      // JS Date can parse that reliably enough in most environments; fallback is NaN.
+      const t = Date.parse(expRaw);
+      return Number.isFinite(t) ? t : NaN;
+    }
+
+    function guessUnderlying(sym) {
+      if (!sym) return "UNK";
+      const m = sym.match(/^[A-Z]+/);
+      return m ? m[0] : "UNK";
+    }
+
+    function toNum(v) {
+      if (v == null) return NaN;
+      const s = String(v).trim();
+      if (!s || s === "N/A") return NaN;
+      const n = Number(s);
+      return Number.isFinite(n) ? n : NaN;
+    }
+
+    function fmtNum(n, digits = 2) {
+      if (!Number.isFinite(n)) return "—";
+      return n.toFixed(digits);
+    }
+
+    function safeSub(a, b) {
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN;
+      return a - b;
+    }
+
+    function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+
+    function median(arr) {
+      const xs = arr.filter(Number.isFinite).slice().sort((a,b)=>a-b);
+      if (!xs.length) return 0;
+      const mid = Math.floor(xs.length / 2);
+      return xs.length % 2 ? xs[mid] : (xs[mid-1] + xs[mid]) / 2;
+    }
+
+    function countUnique(arr) { return new Set(arr).size; }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+
+    function makeGrid() {
+      const g = new THREE.Group();
+
+      // a few faint “axis planes” made as DOM elements
+      const plane = (w,h,opacity) => {
+        const el = document.createElement("div");
+        el.style.width = `${w}px`;
+        el.style.height = `${h}px`;
+        el.style.border = "1px solid rgba(255,255,255,0.06)";
+        el.style.background = `rgba(255,255,255,${opacity})`;
+        el.style.borderRadius = "12px";
+        return new CSS3DObject(el);
+      };
+
+      const floor = plane(1600, 1600, 0.015);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = -10;
+      g.add(floor);
+
+      const back = plane(1600, 700, 0.010);
+      back.position.z = -600;
+      back.position.y = 240;
+      g.add(back);
+
+      return g;
+    }
+
+    // Track camera movement for culling updates
+    let lastCameraPos = camera.position.clone();
+    let lastCameraQuat = camera.quaternion.clone();
+
+    // ----------- Animation loop with culling updates -----------
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      
+      // Update frustum culling when camera moves significantly
+      if (elEnableCulling.checked) {
+        const posChanged = camera.position.distanceTo(lastCameraPos) > 50;
+        const rotChanged = camera.quaternion.angleTo(lastCameraQuat) > 0.1;
+        
+        if (posChanged || rotChanged) {
+          updateFrustumCulling();
+          lastCameraPos.copy(camera.position);
+          lastCameraQuat.copy(camera.quaternion);
+        }
+      }
+      
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    // ----------- Load your sample quickly if you paste it (optional) -----------
+    // You can paste CSV into DevTools and call:
+    //   window.__loadCSV(yourCsvText)
+    window.__loadCSV = (csvText) => {
+      parsedRows = parseOptionCSV(csvText);
+      elStatus.textContent = `Loaded ${parsedRows.length} strikes across ${countUnique(parsedRows.map(r => r.expRaw))} expirations.`;
+      rebuildSprites();
+    };
+  </script>
+</body>
+</html>

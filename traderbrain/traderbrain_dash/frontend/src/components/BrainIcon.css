@@ -1,0 +1,15 @@
+@keyframes pulse-glow-svg {
+  0%,
+  100% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+.brain-icon-2d-pulse {
+  animation: pulse-glow-svg 2s ease-in-out infinite;
+}

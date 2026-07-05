@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body, html {
+            width: 100%;
+            height: 100%;
+            background: #000;
+            font-family: 'Courier New', monospace;
+            color: #00FF88;
+        }
+        .container {
+            display: flex;
+            width: 100%;
+            height: 100vh;
+        }
+        .controls {
+            width: 300px;
+            padding: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            border-right: 2px solid #00FF88;
+            overflow-y: auto;
+        }
+        .chart-container {
+            flex: 1;
+            position: relative;
+            background: #000;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 14px;
+            color: #00FF88;
+        }
+        select, input {
+            width: 100%;
+            padding: 8px;
+            background: #111;
+            color: #00FF88;
+            border: 1px solid #00FF88;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+        }
+        select:focus, input:focus {
+            outline: none;
+            border-color: #00CC66;
+            box-shadow: 0 0 5px #00FF88;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background: #00FF88;
+            color: #000;
+            border: none;
+            font-family: 'Courier New', monospace;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        button:hover {
+            background: #00CC66;
+        }
+        button:active {
+            background: #009955;
+        }
+        .title {
+            font-size: 18px;
+            margin-bottom: 20px;
+            text-align: center;
+            border-bottom: 2px solid #00FF88;
+            padding-bottom: 10px;
+        }
+        .info {
+            margin-top: 20px;
+            padding: 10px;
+            background: rgba(0, 255, 136, 0.1);
+            border: 1px solid #00FF88;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="controls">
+            <div class="title">OPTIONS PAYOFF</div>
+            <div class="form-group">
+                <label for="contract-type">Contract Type:</label>
+                <select id="contract-type">
+                    <option value="call">Call</option>
+                    <option value="put">Put</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="spot-price">Spot Price ($):</label>
+                <input type="number" id="spot-price" step="0.01" value="683.27">
+            </div>
+            <div class="form-group">
+                <label for="strike-price">Strike Price ($):</label>
+                <input type="number" id="strike-price" step="0.01" value="683.00">
+            </div>
+            <div class="form-group">
+                <label for="entry-price">Entry Price / Premium ($):</label>
+                <input type="number" id="entry-price" step="0.01" value="2.51">
+            </div>
+            <div class="form-group">
+                <label for="expiration-date">Expiration Date:</label>
+                <input type="date" id="expiration-date">
+            </div>
+            <button onclick="applyOptions()">APPLY</button>
+            <div class="info" id="info-panel" style="display: none;">
+                <div><strong>Current P/L:</strong> <span id="current-pl">$0.00</span></div>
+                <div><strong>Break Even:</strong> <span id="break-even">$0.00</span></div>
+                <div><strong>Max Profit:</strong> <span id="max-profit">$0.00</span></div>
+                <div><strong>Max Loss:</strong> <span id="max-loss">$0.00</span></div>
+            </div>
+        </div>
+        <div class="chart-container">
+            <canvas id="chart"></canvas>
+        </div>
+    </div>
+    <script src="options.js"></script>
+</body>
+</html>

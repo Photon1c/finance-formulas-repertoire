@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Oil Transport Simulator - Caribbean Focus</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body, html {
+            width: 100%;
+            height: 100%;
+            background: #000000;
+            font-family: 'Courier New', monospace;
+            color: #00FF88;
+            overflow: hidden;
+        }
+        
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        
+        .ui-overlay {
+            position: absolute;
+            pointer-events: none;
+            z-index: 100;
+        }
+        
+        .ui-overlay > * {
+            pointer-events: auto;
+        }
+        
+        .top-bar {
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        
+        button {
+            padding: 10px 20px;
+            background: rgba(0, 0, 0, 0.9);
+            color: #00FF88;
+            border: 2px solid #00FF88;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        button:hover {
+            background: #00FF88;
+            color: #000000;
+            box-shadow: 0 0 10px #00FF88;
+        }
+        
+        button.active {
+            background: #00FF88;
+            color: #000000;
+        }
+        
+        .stats-panel {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.85);
+            border: 2px solid #00FF88;
+            padding: 15px;
+            min-width: 250px;
+            box-shadow: 0 0 20px rgba(0, 255, 136, 0.3);
+        }
+        
+        .stats-panel.collapsed .stats-content {
+            display: none;
+        }
+        
+        .stats-panel.collapsed {
+            min-width: auto;
+            width: auto;
+        }
+        
+        .stats-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            border-bottom: 1px solid #00FF88;
+            padding-bottom: 5px;
+            cursor: pointer;
+        }
+        
+        .stats-header h3 {
+            font-size: 16px;
+            color: #00FF88;
+        }
+        
+        .stats-content {
+            font-size: 12px;
+            line-height: 1.8;
+        }
+        
+        .stat-item {
+            margin: 8px 0;
+            padding: 5px;
+            background: rgba(0, 255, 136, 0.05);
+            border-left: 2px solid #00FF88;
+            padding-left: 10px;
+        }
+        
+        .stat-label {
+            color: #00AA66;
+            font-weight: bold;
+        }
+        
+        .stat-value {
+            color: #00FF88;
+            font-weight: bold;
+        }
+        
+        .close-btn {
+            background: transparent;
+            border: none;
+            color: #00FF88;
+            font-size: 18px;
+            padding: 0;
+            width: 20px;
+            height: 20px;
+            line-height: 1;
+            cursor: pointer;
+        }
+        
+        .close-btn:hover {
+            color: #FF0088;
+        }
+        
+        .gui-panel {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.9);
+            border: 2px solid #00FF88;
+            padding: 15px;
+            min-width: 300px;
+            max-width: 400px;
+            box-shadow: 0 0 20px rgba(0, 255, 136, 0.3);
+        }
+        
+        .gui-panel.collapsed {
+            height: auto;
+            min-width: auto;
+            width: auto;
+        }
+        
+        .gui-panel.collapsed .gui-content {
+            display: none;
+        }
+        
+        .gui-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            border-bottom: 1px solid #00FF88;
+            padding-bottom: 5px;
+            cursor: pointer;
+        }
+        
+        .gui-content {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        
+        .param-group {
+            border: 1px solid #005522;
+            padding: 10px;
+            background: rgba(0, 85, 34, 0.1);
+        }
+        
+        .param-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 12px;
+            color: #00AA66;
+        }
+        
+        .param-group input[type="range"] {
+            width: 100%;
+            -webkit-appearance: none;
+            appearance: none;
+            height: 4px;
+            background: #005522;
+            outline: none;
+        }
+        
+        .param-group input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            background: #00FF88;
+            cursor: pointer;
+        }
+        
+        .param-group input[type="range"]::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            background: #00FF88;
+            cursor: pointer;
+            border: none;
+        }
+        
+        .param-value {
+            text-align: right;
+            font-size: 11px;
+            color: #00FF88;
+            margin-top: 5px;
+        }
+        
+        .title {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 20px;
+            color: #00FF88;
+            text-shadow: 0 0 10px #00FF88;
+            pointer-events: none;
+            z-index: 50;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    
+    <div class="title">OIL TRANSPORT SIMULATOR</div>
+    
+    <div class="ui-overlay top-bar">
+        <button id="play-pause-btn">⏸ PAUSE</button>
+        <button id="reset-btn">RESET</button>
+    </div>
+    
+    <div class="ui-overlay stats-panel" id="global-stats" style="top: 60px; left: 10px;">
+        <div class="stats-header" onclick="togglePanel('global-stats')">
+            <h3>GLOBAL STATS</h3>
+            <button class="close-btn" onclick="event.stopPropagation(); togglePanel('global-stats')">−</button>
+        </div>
+        <div class="stats-content">
+            <div class="stat-item">
+                <span class="stat-label">Simulation Time:</span>
+                <span class="stat-value" id="sim-time">0:00</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Active Tankers:</span>
+                <span class="stat-value" id="active-tankers">0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Total Transported:</span>
+                <span class="stat-value" id="total-transported">0</span> barrels
+            </div>
+        </div>
+    </div>
+    
+    <div class="ui-overlay stats-panel" id="venezuela-stats" style="top: 250px; left: 10px;">
+        <div class="stats-header" onclick="togglePanel('venezuela-stats')">
+            <h3>VENEZUELA</h3>
+            <button class="close-btn" onclick="event.stopPropagation(); togglePanel('venezuela-stats')">−</button>
+        </div>
+        <div class="stats-content">
+            <div class="stat-item">
+                <span class="stat-label">Reserves:</span>
+                <span class="stat-value" id="ven-reserves">300B</span> barrels
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Extracted:</span>
+                <span class="stat-value" id="ven-extracted">0</span> barrels
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Production Rate:</span>
+                <span class="stat-value" id="ven-rate">0</span> bbl/day
+            </div>
+        </div>
+    </div>
+    
+    <div class="ui-overlay stats-panel" id="destinations-stats" style="top: 400px; left: 10px;">
+        <div class="stats-header" onclick="togglePanel('destinations-stats')">
+            <h3>DESTINATIONS</h3>
+            <button class="close-btn" onclick="event.stopPropagation(); togglePanel('destinations-stats')">−</button>
+        </div>
+        <div class="stats-content">
+            <div class="stat-item">
+                <span class="stat-label">China:</span>
+                <span class="stat-value" id="china-received">0</span> barrels
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Russia:</span>
+                <span class="stat-value" id="russia-received">0</span> barrels
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">UK:</span>
+                <span class="stat-value" id="uk-received">0</span> barrels
+            </div>
+        </div>
+    </div>
+    
+    <div class="ui-overlay gui-panel" id="gui-panel">
+        <div class="gui-header" onclick="togglePanel('gui-panel')">
+            <h3>PARAMETERS</h3>
+            <button class="close-btn" onclick="event.stopPropagation(); togglePanel('gui-panel')">−</button>
+        </div>
+        <div class="gui-content">
+            <div class="param-group">
+                <label>Production Rate (barrels/day):</label>
+                <input type="range" id="production-rate" min="10000" max="1000000" value="100000" step="10000">
+                <div class="param-value" id="production-rate-value">100,000</div>
+            </div>
+            <div class="param-group">
+                <label>Tanker Capacity (barrels):</label>
+                <input type="range" id="tanker-capacity" min="5000" max="20000" value="10000" step="1000">
+                <div class="param-value" id="tanker-capacity-value">10,000</div>
+            </div>
+            <div class="param-group">
+                <label>Tanker Speed (km/h):</label>
+                <input type="range" id="tanker-speed" min="10" max="50" value="25" step="5">
+                <div class="param-value" id="tanker-speed-value">25</div>
+            </div>
+            <div class="param-group">
+                <label>Tanker Spawn Rate (per day):</label>
+                <input type="range" id="spawn-rate" min="1" max="20" value="5" step="1">
+                <div class="param-value" id="spawn-rate-value">5</div>
+            </div>
+        </div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="northamericantrail.js"></script>
+    <script>
+        function togglePanel(panelId) {
+            const panel = document.getElementById(panelId);
+            panel.classList.toggle('collapsed');
+        }
+        
+        // Update parameter displays
+        document.getElementById('production-rate').addEventListener('input', function(e) {
+            document.getElementById('production-rate-value').textContent = parseInt(e.target.value).toLocaleString();
+        });
+        
+        document.getElementById('tanker-capacity').addEventListener('input', function(e) {
+            document.getElementById('tanker-capacity-value').textContent = parseInt(e.target.value).toLocaleString();
+        });
+        
+        document.getElementById('tanker-speed').addEventListener('input', function(e) {
+            document.getElementById('tanker-speed-value').textContent = parseInt(e.target.value);
+        });
+        
+        document.getElementById('spawn-rate').addEventListener('input', function(e) {
+            document.getElementById('spawn-rate-value').textContent = parseInt(e.target.value);
+        });
+    </script>
+</body>
+</html>

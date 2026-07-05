@@ -1,0 +1,44 @@
+.country-label {
+  position: absolute;
+  background: rgba(0, 0, 0, 0.9);
+  border: 2px solid;
+  padding: 10px 15px;
+  border-radius: 6px;
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  color: #00FF88;
+  z-index: 10000;
+  pointer-events: none;
+  box-shadow: 0 0 20px rgba(0, 255, 136, 0.4);
+  min-width: 150px;
+  max-width: 250px;
+  transform: translate(-50%, -100%);
+  margin-top: -10px;
+}
+
+.country-label-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+
+.country-label-name {
+  font-weight: bold;
+  font-size: 14px;
+  color: #00FF88;
+}
+
+.country-label-color {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.country-label-description {
+  font-size: 11px;
+  color: rgba(0, 255, 136, 0.7);
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(0, 255, 136, 0.2);
+}

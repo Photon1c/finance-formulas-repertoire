@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body, html {
+            width: 100%;
+            height: 100%;
+            background: #000;
+            font-family: 'Courier New', monospace;
+            color: #00FF88;
+            overflow: hidden;
+        }
+        .container {
+            position: relative;
+            width: 100%;
+            height: 100vh;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .hud {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+        .hud-panel {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.7);
+            border: 2px solid #00FF88;
+            padding: 10px;
+            font-size: 14px;
+            min-width: 200px;
+        }
+        .hud-top-left {
+            top: 10px;
+            left: 10px;
+        }
+        .hud-top-right {
+            top: 10px;
+            right: 10px;
+            text-align: right;
+            min-width: 220px;
+        }
+        .hud-bottom {
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+        }
+        .hud-item {
+            margin: 5px 0;
+        }
+        .hud-label {
+            color: #005522;
+            margin-right: 10px;
+        }
+        .hud-value {
+            color: #00FF88;
+            font-weight: bold;
+        }
+        .mission-status {
+            color: #00FF88;
+            font-size: 18px;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+        .warning {
+            color: #FF0088;
+            animation: blink 1s infinite;
+        }
+        @keyframes blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0.3; }
+        }
+        #youtube-controls {
+            position: fixed;
+            bottom: 230px;  /* Above the toggle button and player */
+            left: 10px;
+            z-index: 1000;
+            background: rgba(0, 0, 0, 0.8);
+            border: 2px solid #00FF88;
+            padding: 10px;
+            display: flex;
+            gap: 5px;
+            max-width: 280px;
+            flex-direction: column;
+        }
+        #youtube-controls input {
+            background: #111;
+            color: #00FF88;
+            border: 1px solid #00FF88;
+            padding: 5px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            width: 200px;
+        }
+        #youtube-controls button {
+            background: #00FF88;
+            color: #000;
+            border: none;
+            padding: 5px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        #youtube-controls button:hover {
+            background: #00CC66;
+        }
+        #youtube-player {
+            position: fixed;
+            bottom: 10px;
+            right: 10px;
+            width: 300px;
+            height: 200px;
+            z-index: 999;
+            border: 2px solid #00FF88;
+            background: #000;
+            transition: opacity 0.3s, transform 0.3s;
+        }
+        #youtube-player.hidden {
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(20px);
+        }
+        #youtube-toggle {
+            position: fixed;
+            bottom: 10px;
+            right: 10px;
+            z-index: 1000;
+            background: rgba(0, 0, 0, 0.8);
+            border: 2px solid #00FF88;
+            color: #00FF88;
+            padding: 8px 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            cursor: pointer;
+            width: 120px;
+            text-align: center;
+        }
+        #youtube-toggle:hover {
+            background: rgba(0, 255, 136, 0.2);
+        }
+        #youtube-toggle::before {
+            content: "🎵 ";
+        }
+        .detailed-hud {
+            position: fixed;
+            bottom: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.85);
+            border: 2px solid #00FF88;
+            padding: 15px;
+            font-family: 'Courier New', monospace;
+            font-size: 11px;
+            color: #00FF88;
+            z-index: 1001;
+            min-width: 280px;
+            max-width: 320px;
+            display: none;
+            line-height: 1.6;
+            box-shadow: 0 0 20px rgba(0, 255, 136, 0.3);
+        }
+        .detailed-hud.visible {
+            display: block;
+        }
+        .detailed-hud-header {
+            color: #00FF88;
+            border-bottom: 1px solid #005522;
+            padding-bottom: 8px;
+            margin-bottom: 10px;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        .detailed-hud-section {
+            margin: 10px 0;
+            padding: 8px 0;
+            border-bottom: 1px dashed #005522;
+        }
+        .detailed-hud-section:last-child {
+            border-bottom: none;
+        }
+        .detailed-hud-row {
+            display: flex;
+            justify-content: space-between;
+            margin: 4px 0;
+        }
+        .detailed-hud-label {
+            color: #005522;
+            text-transform: uppercase;
+            font-size: 10px;
+            letter-spacing: 1px;
+        }
+        .detailed-hud-value {
+            color: #00FF88;
+            font-weight: bold;
+            font-size: 11px;
+            font-family: 'Courier New', monospace;
+        }
+        .detailed-hud-value.warning {
+            color: #FF0088;
+            animation: blink 1s infinite;
+        }
+        .detailed-hud-value.accent {
+            color: #88FFFF;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div id="youtube-controls">
+            <input type="text" id="youtube-url" placeholder="YouTube URL (optional)">
+            <button onclick="loadYouTubeVideo()">Load</button>
+        </div>
+        <div id="youtube-player" class="hidden"></div>
+        <button id="youtube-toggle" onclick="toggleYouTubePlayer()">Show Player</button>
+        <canvas id="game"></canvas>
+        <div class="hud">
+            <div class="hud-panel hud-top-left">
+                <div class="hud-item">
+                    <span class="hud-label">SPEED:</span>
+                    <span class="hud-value" id="speed">0</span> <span style="color: #005522;">KTS</span>
+                </div>
+                <div class="hud-item">
+                    <span class="hud-label">ALT:</span>
+                    <span class="hud-value" id="altitude">0</span> <span style="color: #005522;">FT</span>
+                </div>
+                <div class="hud-item">
+                    <span class="hud-label">G-LOAD:</span>
+                    <span class="hud-value" id="gforce">1.0</span><span style="color: #005522;">G</span>
+                </div>
+                <div class="hud-item">
+                    <span class="hud-label">DIST:</span>
+                    <span class="hud-value" id="distance">0.0</span> <span style="color: #005522;">NM</span>
+                </div>
+                <div class="hud-item">
+                    <span class="hud-label">TIME:</span>
+                    <span class="hud-value" id="time">0:00</span>
+                </div>
+                <div class="mission-status" id="mission-status">AUTO MODE</div>
+                <div class="hud-item" style="margin-top: 10px; font-size: 11px; color: #005522;">
+                    <span>Press M to toggle AUTO/MANUAL</span>
+                </div>
+                <div class="hud-item" style="font-size: 11px; color: #005522;">
+                    <span>Press V to toggle 1st/3rd person</span>
+                </div>
+                <div class="hud-item" style="font-size: 11px; color: #005522;">
+                    <span>WASD/QE + Arrows to fly</span>
+                </div>
+                <div class="hud-item" style="font-size: 11px; color: #005522;">
+                    <span>Shift = Afterburner</span>
+                </div>
+                <div class="hud-item" style="font-size: 11px; color: #005522;">
+                    <span>Space = Fire Missile</span>
+                </div>
+            </div>
+            <div class="hud-panel hud-top-right" style="min-width: 220px;">
+                <div class="hud-item">
+                    <span class="hud-label">TARGET:</span>
+                    <span class="hud-value" id="target-distance">--</span> <span style="color: #005522;">NM</span>
+                </div>
+                <div class="hud-item">
+                    <span class="hud-label">THREATS:</span>
+                    <span class="hud-value warning" id="threats">0</span>
+                </div>
+                <div class="hud-item">
+                    <span class="hud-label">ENEMY MISSILES:</span>
+                    <span class="hud-value warning" id="missiles">0</span>
+                </div>
+                <div class="hud-item">
+                    <span class="hud-label">YOUR MISSILES:</span>
+                    <span class="hud-value" id="player-missiles">0</span>
+                </div>
+                <div class="hud-item">
+                    <span class="hud-label">FIRED:</span>
+                    <span class="hud-value" id="missiles-fired">0</span>
+                </div>
+                <div class="hud-item">
+                    <span class="hud-label">TARGETS HIT:</span>
+                    <span class="hud-value" id="targets-hit">0</span>
+                </div>
+            </div>
+            <div class="hud-panel hud-bottom">
+                <div class="hud-item">
+                    <span id="mission-phase">INITIALIZING MISSION...</span>
+                </div>
+                <div class="hud-item" id="waypoint-info" style="margin-top: 10px; font-size: 12px;"></div>
+                <div class="hud-item" style="margin-top: 5px; font-size: 11px; color: #005522;">
+                    <span>MISSION: 27.5 NM in 2:30 @ 660 KTS</span>
+                </div>
+                <div class="hud-item" style="margin-top: 5px; font-size: 11px; color: #005522;">
+                    <span>Press H to toggle Detailed HUD</span>
+                </div>
+            </div>
+        </div>
+        <div id="detailed-hud" class="detailed-hud">
+            <div class="detailed-hud-header">SYSTEM DIAGNOSTICS</div>
+            <div class="detailed-hud-section">
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">AIRSPEED:</span>
+                    <span class="detailed-hud-value" id="det-speed">0</span>
+                </div>
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">GROUND SPEED:</span>
+                    <span class="detailed-hud-value" id="det-ground-speed">0</span>
+                </div>
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">VERTICAL SPEED:</span>
+                    <span class="detailed-hud-value" id="det-vertical-speed">0</span>
+                </div>
+            </div>
+            <div class="detailed-hud-section">
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">ALTITUDE AGL:</span>
+                    <span class="detailed-hud-value" id="det-altitude">0</span>
+                </div>
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">PITCH:</span>
+                    <span class="detailed-hud-value" id="det-pitch">0°</span>
+                </div>
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">ROLL:</span>
+                    <span class="detailed-hud-value" id="det-roll">0°</span>
+                </div>
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">YAW:</span>
+                    <span class="detailed-hud-value" id="det-yaw">0°</span>
+                </div>
+            </div>
+            <div class="detailed-hud-section">
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">G-FORCE:</span>
+                    <span class="detailed-hud-value" id="det-gforce">0.0</span>
+                </div>
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">AFTERBURNER:</span>
+                    <span class="detailed-hud-value accent" id="det-afterburner">OFF</span>
+                </div>
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">THROTTLE:</span>
+                    <span class="detailed-hud-value" id="det-throttle">0%</span>
+                </div>
+            </div>
+            <div class="detailed-hud-section">
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">POSITION X:</span>
+                    <span class="detailed-hud-value" id="det-pos-x">0</span>
+                </div>
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">POSITION Y:</span>
+                    <span class="detailed-hud-value" id="det-pos-y">0</span>
+                </div>
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">POSITION Z:</span>
+                    <span class="detailed-hud-value" id="det-pos-z">0</span>
+                </div>
+            </div>
+            <div class="detailed-hud-section">
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">MISSILES FIRED:</span>
+                    <span class="detailed-hud-value accent" id="det-missiles-fired">0</span>
+                </div>
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">TARGETS DESTROYED:</span>
+                    <span class="detailed-hud-value accent" id="det-targets-destroyed">0</span>
+                </div>
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">ACCURACY:</span>
+                    <span class="detailed-hud-value" id="det-accuracy">0%</span>
+                </div>
+                <div class="detailed-hud-row">
+                    <span class="detailed-hud-label">MISSILES IN FLIGHT:</span>
+                    <span class="detailed-hud-value" id="det-missiles-flight">0</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="maverick.js"></script>
+</body>
+</html>

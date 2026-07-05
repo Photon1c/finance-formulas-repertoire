@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebGL Diagnostic Test</title>
+  <style>
+    body {
+      font-family: 'JetBrains Mono', monospace;
+      background: #0a0b0f;
+      color: #e0e4ec;
+      padding: 2rem;
+      line-height: 1.6;
+    }
+    .test-section {
+      background: rgba(20, 22, 30, 0.85);
+      border: 1px solid rgba(100, 110, 130, 0.3);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1rem;
+    }
+    .test-section h2 {
+      margin-top: 0;
+      color: #4d9fff;
+    }
+    .status {
+      display: inline-block;
+      padding: 0.25rem 0.75rem;
+      border-radius: 4px;
+      font-weight: 600;
+      font-size: 0.85rem;
+      margin-left: 0.5rem;
+    }
+    .status.pass {
+      background: rgba(68, 204, 136, 0.2);
+      color: #44cc88;
+      border: 1px solid #44cc88;
+    }
+    .status.fail {
+      background: rgba(255, 68, 102, 0.2);
+      color: #ff4466;
+      border: 1px solid #ff4466;
+    }
+    .status.warn {
+      background: rgba(255, 170, 68, 0.2);
+      color: #ffaa44;
+      border: 1px solid #ffaa44;
+    }
+    .info {
+      color: #8892a0;
+      font-size: 0.9rem;
+      margin-top: 0.5rem;
+    }
+    .error {
+      color: #ff4466;
+      background: rgba(255, 68, 102, 0.1);
+      padding: 0.75rem;
+      border-radius: 4px;
+      margin-top: 0.5rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.85rem;
+    }
+    canvas {
+      border: 1px solid rgba(100, 110, 130, 0.3);
+      margin-top: 1rem;
+      display: block;
+    }
+    button {
+      background: #4d9fff;
+      color: white;
+      border: none;
+      padding: 0.75rem 1.5rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 600;
+      margin-top: 1rem;
+    }
+    button:hover {
+      background: #3d8fef;
+    }
+  </style>
+</head>
+<body>
+  <h1>WebGL Diagnostic Test</h1>
+  <p>This page tests WebGL capabilities and reports any issues.</p>
+
+  <div class="test-section">
+    <h2>1. Basic WebGL Context Test</h2>
+    <div id="basic-test">
+      <span>Testing...</span>
+    </div>
+  </div>
+
+  <div class="test-section">
+    <h2>2. WebGL2 Context Test</h2>
+    <div id="webgl2-test">
+      <span>Testing...</span>
+    </div>
+  </div>
+
+  <div class="test-section">
+    <h2>3. Context Attributes</h2>
+    <div id="attributes-test">
+      <span>Testing...</span>
+    </div>
+  </div>
+
+  <div class="test-section">
+    <h2>4. WebGL Extensions</h2>
+    <div id="extensions-test">
+      <span>Testing...</span>
+    </div>
+  </div>
+
+  <div class="test-section">
+    <h2>5. Renderer Info</h2>
+    <div id="renderer-test">
+      <span>Testing...</span>
+    </div>
+  </div>
+
+  <div class="test-section">
+    <h2>6. Simple Rendering Test</h2>
+    <div id="rendering-test">
+      <span>Testing...</span>
+    </div>
+    <canvas id="test-canvas" width="200" height="200"></canvas>
+  </div>
+
+  <div class="test-section">
+    <h2>7. Browser Information</h2>
+    <div id="browser-info">
+      <span>Testing...</span>
+    </div>
+  </div>
+
+  <div class="test-section">
+    <h2>8. Troubleshooting Guide</h2>
+    <div id="troubleshooting">
+      <div class="info">
+        <h3>If all tests failed, try these steps:</h3>
+        <ol style="margin-left: 1.5rem; margin-top: 0.5rem;">
+          <li><strong>Enable Hardware Acceleration:</strong>
+            <ul style="margin-top: 0.25rem; margin-left: 1.5rem;">
+              <li>Chrome: Settings → System → Enable "Use hardware acceleration when available"</li>
+              <li>Firefox: Settings → General → Performance → Uncheck "Use recommended performance settings" → Check "Use hardware acceleration when available"</li>
+            </ul>
+          </li>
+          <li><strong>Enable WebGL in Browser Flags:</strong>
+            <ul style="margin-top: 0.25rem; margin-left: 1.5rem;">
+              <li>Chrome: Go to <code>chrome://flags</code> → Search "WebGL" → Enable "WebGL Draft Extensions" and "WebGL 2.0"</li>
+              <li>Firefox: Go to <code>about:config</code> → Search "webgl" → Set <code>webgl.disabled</code> to <code>false</code></li>
+            </ul>
+          </li>
+          <li><strong>Update GPU Drivers:</strong>
+            <ul style="margin-top: 0.25rem; margin-left: 1.5rem;">
+              <li>NVIDIA: Download from nvidia.com/drivers</li>
+              <li>AMD: Download from amd.com/support</li>
+              <li>Intel: Download from intel.com/content/www/us/en/download-center/home.html</li>
+            </ul>
+          </li>
+          <li><strong>Check if you're in a VM or Remote Desktop:</strong>
+            <ul style="margin-top: 0.25rem; margin-left: 1.5rem;">
+              <li>Virtual machines and remote desktop sessions often disable WebGL for security/performance</li>
+              <li>Try accessing from a physical machine if possible</li>
+            </ul>
+          </li>
+          <li><strong>Try a Different Browser:</strong>
+            <ul style="margin-top: 0.25rem; margin-left: 1.5rem;">
+              <li>Chrome, Firefox, Edge, or Safari may have different WebGL support</li>
+            </ul>
+          </li>
+          <li><strong>Check Windows Graphics Settings:</strong>
+            <ul style="margin-top: 0.25rem; margin-left: 1.5rem;">
+              <li>Windows Settings → System → Display → Graphics settings</li>
+              <li>Ensure your browser is set to use the dedicated GPU (if available)</li>
+            </ul>
+          </li>
+        </ol>
+        <div style="margin-top: 1rem; padding: 1rem; background: rgba(68, 204, 136, 0.1); border: 1px solid #44cc88; border-radius: 4px;">
+          <strong>Note:</strong> The dashboard will work fine with 2D fallback icons even if WebGL is unavailable. 
+          The 3D brain models are a visual enhancement but not required for functionality.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <button onclick="runAllTests()">Re-run All Tests</button>
+
+  <script>
+    function createStatus(text, type) {
+      const status = document.createElement('span');
+      status.className = `status ${type}`;
+      status.textContent = text.toUpperCase();
+      return status;
+    }
+
+    function testBasicWebGL() {
+      const container = document.getElementById('basic-test');
+      try {
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+        
+        if (gl) {
+          container.innerHTML = 'WebGL context created successfully';
+          container.appendChild(createStatus('PASS', 'pass'));
+          return true;
+        } else {
+          container.innerHTML = 'Failed to create WebGL context';
+          container.appendChild(createStatus('FAIL', 'fail'));
+          return false;
+        }
+      } catch (e) {
+        container.innerHTML = `Error: ${e.message}`;
+        container.appendChild(createStatus('FAIL', 'fail'));
+        const errorDiv = document.createElement('div');
+        errorDiv.className = 'error';
+        errorDiv.textContent = e.stack || e.toString();
+        container.appendChild(errorDiv);
+        return false;
+      }
+    }
+
+    function testWebGL2() {
+      const container = document.getElementById('webgl2-test');
+      try {
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl2');
+        
+        if (gl) {
+          container.innerHTML = 'WebGL2 context created successfully';
+          container.appendChild(createStatus('PASS', 'pass'));
+          return true;
+        } else {
+          container.innerHTML = 'WebGL2 not available (this is OK, WebGL1 is sufficient)';
+          container.appendChild(createStatus('WARN', 'warn'));
+          return false;
+        }
+      } catch (e) {
+        container.innerHTML = `Error: ${e.message}`;
+        container.appendChild(createStatus('FAIL', 'fail'));
+        return false;
+      }
+    }
+
+    function testAttributes() {
+      const container = document.getElementById('attributes-test');
+      try {
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl', {
+          antialias: true,
+          alpha: true,
+          depth: true,
+          stencil: false,
+          preserveDrawingBuffer: false,
+          powerPreference: 'high-performance',
+          failIfMajorPerformanceCaveat: false
+        });
+
+        if (!gl) {
+          container.innerHTML = 'Failed to create context with attributes';
+          container.appendChild(createStatus('FAIL', 'fail'));
+          return;
+        }
+
+        const info = document.createElement('div');
+        info.className = 'info';
+        info.innerHTML = `
+          <div>Antialias: ${gl.getContextAttributes().antialias ? 'Yes' : 'No'}</div>
+          <div>Alpha: ${gl.getContextAttributes().alpha ? 'Yes' : 'No'}</div>
+          <div>Depth: ${gl.getContextAttributes().depth ? 'Yes' : 'No'}</div>
+          <div>Stencil: ${gl.getContextAttributes().stencil ? 'Yes' : 'No'}</div>
+          <div>Preserve Drawing Buffer: ${gl.getContextAttributes().preserveDrawingBuffer ? 'Yes' : 'No'}</div>
+          <div>Power Preference: ${gl.getContextAttributes().powerPreference || 'default'}</div>
+        `;
+        container.innerHTML = 'Context attributes:';
+        container.appendChild(createStatus('PASS', 'pass'));
+        container.appendChild(info);
+      } catch (e) {
+        container.innerHTML = `Error: ${e.message}`;
+        container.appendChild(createStatus('FAIL', 'fail'));
+      }
+    }
+
+    function testExtensions() {
+      const container = document.getElementById('extensions-test');
+      try {
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl');
+        
+        if (!gl) {
+          container.innerHTML = 'Cannot test extensions - no WebGL context';
+          container.appendChild(createStatus('FAIL', 'fail'));
+          return;
+        }
+
+        const importantExtensions = [
+          'WEBGL_debug_renderer_info',
+          'OES_texture_float',
+          'OES_texture_half_float',
+          'WEBGL_lose_context',
+          'EXT_texture_filter_anisotropic'
+        ];
+
+        const info = document.createElement('div');
+        info.className = 'info';
+        let html = '<div>Available extensions:</div>';
+        
+        importantExtensions.forEach(ext => {
+          const available = !!gl.getExtension(ext);
+          html += `<div>${ext}: ${available ? '✓' : '✗'}</div>`;
+        });
+
+        // Get all extensions
+        const allExtensions = gl.getSupportedExtensions() || [];
+        html += `<div style="margin-top: 0.5rem; color: #606876;">Total extensions: ${allExtensions.length}</div>`;
+
+        info.innerHTML = html;
+        container.innerHTML = 'Extension support:';
+        container.appendChild(createStatus('PASS', 'pass'));
+        container.appendChild(info);
+      } catch (e) {
+        container.innerHTML = `Error: ${e.message}`;
+        container.appendChild(createStatus('FAIL', 'fail'));
+      }
+    }
+
+    function testRendererInfo() {
+      const container = document.getElementById('renderer-test');
+      try {
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl');
+        
+        if (!gl) {
+          container.innerHTML = 'Cannot get renderer info - no WebGL context';
+          container.appendChild(createStatus('FAIL', 'fail'));
+          return;
+        }
+
+        const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+        const info = document.createElement('div');
+        info.className = 'info';
+
+        if (debugInfo) {
+          const vendor = gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL);
+          const renderer = gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL);
+          const version = gl.getParameter(gl.VERSION);
+          const shadingLanguageVersion = gl.getParameter(gl.SHADING_LANGUAGE_VERSION);
+
+          info.innerHTML = `
+            <div>Vendor: ${vendor || 'Unknown'}</div>
+            <div>Renderer: ${renderer || 'Unknown'}</div>
+            <div>Version: ${version || 'Unknown'}</div>
+            <div>GLSL Version: ${shadingLanguageVersion || 'Unknown'}</div>
+          `;
+          container.innerHTML = 'Renderer information:';
+          container.appendChild(createStatus('PASS', 'pass'));
+        } else {
+          info.innerHTML = 'WEBGL_debug_renderer_info extension not available';
+          container.innerHTML = 'Renderer information:';
+          container.appendChild(createStatus('WARN', 'warn'));
+        }
+        container.appendChild(info);
+      } catch (e) {
+        container.innerHTML = `Error: ${e.message}`;
+        container.appendChild(createStatus('FAIL', 'fail'));
+      }
+    }
+
+    function testRendering() {
+      const container = document.getElementById('rendering-test');
+      const canvas = document.getElementById('test-canvas');
+      
+      try {
+        const gl = canvas.getContext('webgl');
+        
+        if (!gl) {
+          container.innerHTML = 'Cannot test rendering - no WebGL context';
+          container.appendChild(createStatus('FAIL', 'fail'));
+          return;
+        }
+
+        // Clear to a color
+        gl.clearColor(0.2, 0.3, 0.5, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+
+        // Try to draw a simple triangle
+        const vertexShaderSource = `
+          attribute vec2 a_position;
+          void main() {
+            gl_Position = vec4(a_position, 0.0, 1.0);
+          }
+        `;
+
+        const fragmentShaderSource = `
+          precision mediump float;
+          void main() {
+            gl_FragColor = vec4(1.0, 0.5, 0.0, 1.0);
+          }
+        `;
+
+        function createShader(gl, type, source) {
+          const shader = gl.createShader(type);
+          gl.shaderSource(shader, source);
+          gl.compileShader(shader);
+          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+            throw new Error('Shader compilation error: ' + gl.getShaderInfoLog(shader));
+          }
+          return shader;
+        }
+
+        const vertexShader = createShader(gl, gl.VERTEX_SHADER, vertexShaderSource);
+        const fragmentShader = createShader(gl, gl.FRAGMENT_SHADER, fragmentShaderSource);
+
+        const program = gl.createProgram();
+        gl.attachShader(program, vertexShader);
+        gl.attachShader(program, fragmentShader);
+        gl.linkProgram(program);
+
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          throw new Error('Program linking error: ' + gl.getProgramInfoLog(program));
+        }
+
+        gl.useProgram(program);
+
+        const positionBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+        const positions = [
+          0, 0.5,
+          -0.5, -0.5,
+          0.5, -0.5,
+        ];
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+
+        const positionAttributeLocation = gl.getAttribLocation(program, 'a_position');
+        gl.enableVertexAttribArray(positionAttributeLocation);
+        gl.vertexAttribPointer(positionAttributeLocation, 2, gl.FLOAT, false, 0, 0);
+
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        container.innerHTML = 'Simple triangle rendered successfully';
+        container.appendChild(createStatus('PASS', 'pass'));
+      } catch (e) {
+        container.innerHTML = `Rendering test failed: ${e.message}`;
+        container.appendChild(createStatus('FAIL', 'fail'));
+        const errorDiv = document.createElement('div');
+        errorDiv.className = 'error';
+        errorDiv.textContent = e.stack || e.toString();
+        container.appendChild(errorDiv);
+      }
+    }
+
+    function testBrowserInfo() {
+      const container = document.getElementById('browser-info');
+      const info = document.createElement('div');
+      info.className = 'info';
+      
+      info.innerHTML = `
+        <div>User Agent: ${navigator.userAgent}</div>
+        <div>Platform: ${navigator.platform}</div>
+        <div>Hardware Concurrency: ${navigator.hardwareConcurrency || 'Unknown'}</div>
+        <div>Device Memory: ${navigator.deviceMemory ? navigator.deviceMemory + ' GB' : 'Unknown'}</div>
+        <div>Max Touch Points: ${navigator.maxTouchPoints || 'N/A'}</div>
+      `;
+      
+      container.innerHTML = 'Browser information:';
+      container.appendChild(createStatus('INFO', 'pass'));
+      container.appendChild(info);
+    }
+
+    function runAllTests() {
+      testBasicWebGL();
+      testWebGL2();
+      testAttributes();
+      testExtensions();
+      testRendererInfo();
+      testRendering();
+      testBrowserInfo();
+      
+      // Show troubleshooting if basic test failed
+      setTimeout(() => {
+        const basicTest = document.getElementById('basic-test');
+        const hasFail = basicTest.textContent.includes('FAIL') || basicTest.textContent.includes('Failed');
+        if (hasFail) {
+          const troubleshooting = document.getElementById('troubleshooting');
+          troubleshooting.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }, 500);
+    }
+
+    // Run tests on load
+    runAllTests();
+  </script>
+</body>
+</html>

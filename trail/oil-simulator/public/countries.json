@@ -1,0 +1,60 @@
+{
+  "sources": [
+    {
+      "name": "Venezuela",
+      "lat": 8.0,
+      "lon": -66.0,
+      "color": "#00FF88",
+      "reserves": 300000000000,
+      "description": "Venezuela"
+    }
+  ],
+  "destinations": [
+    {
+      "name": "China",
+      "lat": 35.0,
+      "lon": 105.0,
+      "color": "#FF0088",
+      "description": "China"
+    },
+    {
+      "name": "Russia",
+      "lat": 61.0,
+      "lon": 105.0,
+      "color": "#FF8800",
+      "description": "Russia"
+    },
+    {
+      "name": "UK",
+      "lat": 54.0,
+      "lon": -2.0,
+      "color": "#8800FF",
+      "description": "United Kingdom"
+    },
+    {
+      "name": "West",
+      "lat": 40.0,
+      "lon": -100.0,
+      "color": "#0088FF",
+      "description": "Western Markets (USA/Canada)"
+    }
+  ],
+  "agreements": [
+    {
+      "source": "Venezuela",
+      "destination": "China"
+    },
+    {
+      "source": "Venezuela",
+      "destination": "Russia"
+    },
+    {
+      "source": "Venezuela",
+      "destination": "UK"
+    },
+    {
+      "source": "Venezuela",
+      "destination": "West"
+    }
+  ]
+}

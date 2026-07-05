@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body, html {
+            width: 100%;
+            height: 100%;
+            background: #000;
+            font-family: 'Courier New', monospace;
+            color: #00FF88;
+            overflow: hidden;
+        }
+        .container {
+            display: flex;
+            width: 100%;
+            height: 100vh;
+        }
+        .controls {
+            width: 350px;
+            padding: 20px;
+            background: rgba(0, 0, 0, 0.9);
+            border-right: 2px solid #00FF88;
+            overflow-y: auto;
+        }
+        .chart-container {
+            flex: 1;
+            position: relative;
+            background: #000;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: move;
+        }
+        .title {
+            font-size: 18px;
+            margin-bottom: 20px;
+            text-align: center;
+            border-bottom: 2px solid #00FF88;
+            padding-bottom: 10px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 13px;
+            color: #00FF88;
+        }
+        select, input, button {
+            width: 100%;
+            padding: 8px;
+            background: #111;
+            color: #00FF88;
+            border: 1px solid #00FF88;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+        }
+        select:focus, input:focus {
+            outline: none;
+            border-color: #00CC66;
+            box-shadow: 0 0 5px #00FF88;
+        }
+        input[type="file"] {
+            padding: 6px;
+            font-size: 11px;
+        }
+        button {
+            background: #00FF88;
+            color: #000;
+            border: none;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 5px;
+            padding: 10px;
+        }
+        button:hover {
+            background: #00CC66;
+        }
+        .info {
+            margin-top: 15px;
+            padding: 10px;
+            background: rgba(0, 255, 136, 0.1);
+            border: 1px solid #00FF88;
+            font-size: 11px;
+            line-height: 1.6;
+        }
+        .info-item {
+            margin: 5px 0;
+        }
+        .slider-group {
+            margin-top: 10px;
+        }
+        .slider-label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 5px;
+        }
+        input[type="range"] {
+            width: 100%;
+            -webkit-appearance: none;
+            appearance: none;
+            height: 4px;
+            background: #005522;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            background: #00FF88;
+            cursor: pointer;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            background: #00FF88;
+            cursor: pointer;
+            border: none;
+        }
+        .checkbox-group {
+            display: flex;
+            align-items: center;
+            margin: 8px 0;
+        }
+        .checkbox-group input[type="checkbox"] {
+            width: auto;
+            margin-right: 8px;
+            cursor: pointer;
+        }
+        .status {
+            padding: 8px;
+            margin-top: 10px;
+            background: rgba(255, 136, 0, 0.2);
+            border: 1px solid #FF8800;
+            font-size: 11px;
+            display: none;
+        }
+        .status.error {
+            background: rgba(255, 0, 0, 0.2);
+            border-color: #FF0000;
+            color: #FF0088;
+        }
+        .status.success {
+            background: rgba(0, 255, 136, 0.2);
+            border-color: #00FF88;
+        }
+        #expiration-filter {
+            scrollbar-width: thin;
+            scrollbar-color: #00FF88 #000;
+        }
+        #expiration-filter::-webkit-scrollbar {
+            width: 6px;
+        }
+        #expiration-filter::-webkit-scrollbar-track {
+            background: #000;
+        }
+        #expiration-filter::-webkit-scrollbar-thumb {
+            background: #00FF88;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="controls">
+            <div class="title">VOLATILITY SURFACE</div>
+            
+            <div class="form-group">
+                <label for="csv-file">CSV File:</label>
+                <input type="file" id="csv-file" accept=".csv">
+                <button onclick="loadDefaultCSV()">Load Default Data</button>
+            </div>
+            
+            <div class="status" id="status"></div>
+            
+            <div class="form-group">
+                <label for="option-type">Option Type:</label>
+                <select id="option-type">
+                    <option value="call">Calls</option>
+                    <option value="put">Puts</option>
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label for="color-dimension">Color Dimension:</label>
+                <select id="color-dimension">
+                    <option value="iv">Implied Volatility</option>
+                    <option value="volume">Volume</option>
+                    <option value="openInterest">Open Interest</option>
+                    <option value="delta">Delta</option>
+                    <option value="gamma">Gamma</option>
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label>Show Expirations:</label>
+                <div id="expiration-filter" style="max-height: 200px; overflow-y: auto; border: 1px solid #005522; padding: 8px; background: #0a0a0a;">
+                    <div style="margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid #005522;">
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="select-all-exp" checked>
+                            <label for="select-all-exp" style="font-weight: bold;">Select All</label>
+                        </div>
+                        <button onclick="toggleAllExpirations()" style="width: 100%; margin-top: 5px; padding: 5px; font-size: 11px;">Toggle All</button>
+                    </div>
+                    <div id="expiration-checkboxes"></div>
+                </div>
+            </div>
+            
+            <div class="form-group slider-group">
+                <div class="slider-label">
+                    <span>Rotation X:</span>
+                    <span id="rot-x-value">60°</span>
+                </div>
+                <input type="range" id="rot-x" min="0" max="360" value="50" step="1">
+            </div>
+            
+            <div class="form-group slider-group">
+                <div class="slider-label">
+                    <span>Rotation Y:</span>
+                    <span id="rot-y-value">35°</span>
+                </div>
+                <input type="range" id="rot-y" min="0" max="360" value="35" step="1">
+            </div>
+            
+            <div class="form-group slider-group">
+                <div class="slider-label">
+                    <span>Zoom:</span>
+                    <span id="zoom-value">60%</span>
+                </div>
+                <input type="range" id="zoom" min="30" max="200" value="80" step="5">
+            </div>
+            
+            <div class="form-group">
+                <button onclick="resetView()" style="width: 100%; margin-top: 5px; padding: 8px; font-size: 12px;">Reset View</button>
+            </div>
+            
+            <div class="form-group">
+                <div class="checkbox-group">
+                    <input type="checkbox" id="show-wireframe" checked>
+                    <label for="show-wireframe">Show Wireframe</label>
+                </div>
+                <div class="checkbox-group">
+                    <input type="checkbox" id="show-surface" checked>
+                    <label for="show-surface">Show Surface</label>
+                </div>
+                <div class="checkbox-group">
+                    <input type="checkbox" id="show-points">
+                    <label for="show-points">Show Data Points</label>
+                </div>
+            </div>
+            
+            <div class="info" id="info-panel">
+                <div class="info-item"><strong>Data Points:</strong> <span id="data-count">0</span></div>
+                <div class="info-item"><strong>Expirations:</strong> <span id="exp-count">0</span></div>
+                <div class="info-item"><strong>Strike Range:</strong> <span id="strike-range">-</span></div>
+                <div class="info-item"><strong>IV Range:</strong> <span id="iv-range">-</span></div>
+                <div class="info-item" id="hover-info" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #005522; display: none;">
+                    <strong>Hover Info:</strong>
+                    <div id="hover-details"></div>
+                </div>
+                <div class="info-item" style="margin-top: 15px; padding-top: 10px; border-top: 1px solid #005522; font-size: 10px; color: #00AA66;">
+                    <strong>Controls:</strong><br>
+                    WASD: Pan | Arrows: Rotate<br>
+                    Left Click: Pan | Right Click: Rotate<br>
+                    &lt;/&gt;: Zoom | Scroll: Zoom
+                </div>
+            </div>
+        </div>
+        
+        <div class="chart-container">
+            <canvas id="chart"></canvas>
+        </div>
+    </div>
+    <script src="advoptions.js"></script>
+</body>
+</html>

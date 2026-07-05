@@ -1,0 +1,126 @@
+.dropdown-checkbox-container {
+  position: relative;
+  margin-bottom: 12px;
+}
+
+.dropdown-checkbox-label {
+  display: block;
+  font-size: 12px;
+  color: #00FF88;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.dropdown-checkbox-trigger {
+  background: rgba(0, 0, 0, 0.7);
+  border: 1px solid #00FF88;
+  border-radius: 4px;
+  padding: 8px 12px;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 32px;
+  transition: all 0.2s;
+}
+
+.dropdown-checkbox-trigger:hover {
+  background: rgba(0, 255, 136, 0.1);
+  border-color: #00FFAA;
+}
+
+.dropdown-checkbox-text {
+  color: #FFFFFF;
+  font-size: 12px;
+  flex: 1;
+}
+
+.dropdown-checkbox-arrow {
+  color: #00FF88;
+  font-size: 10px;
+  margin-left: 8px;
+}
+
+.dropdown-checkbox-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  background: rgba(0, 0, 0, 0.95);
+  border: 1px solid #00FF88;
+  border-radius: 4px;
+  margin-top: 4px;
+  max-height: 300px;
+  overflow-y: auto;
+  z-index: 1000;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.8);
+}
+
+.dropdown-checkbox-actions {
+  padding: 8px;
+  border-bottom: 1px solid rgba(0, 255, 136, 0.3);
+}
+
+.dropdown-checkbox-action-btn {
+  background: rgba(0, 255, 136, 0.2);
+  border: 1px solid #00FF88;
+  color: #00FF88;
+  padding: 6px 12px;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 11px;
+  width: 100%;
+  transition: all 0.2s;
+}
+
+.dropdown-checkbox-action-btn:hover {
+  background: rgba(0, 255, 136, 0.3);
+}
+
+.dropdown-checkbox-options {
+  padding: 4px 0;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.dropdown-checkbox-option {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.dropdown-checkbox-option:hover {
+  background: rgba(0, 255, 136, 0.1);
+}
+
+.dropdown-checkbox-option input[type="checkbox"] {
+  margin-right: 8px;
+  cursor: pointer;
+  accent-color: #00FF88;
+}
+
+.dropdown-checkbox-option-label {
+  color: #FFFFFF;
+  font-size: 12px;
+  flex: 1;
+}
+
+/* Scrollbar styling */
+.dropdown-checkbox-menu::-webkit-scrollbar {
+  width: 6px;
+}
+
+.dropdown-checkbox-menu::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.dropdown-checkbox-menu::-webkit-scrollbar-thumb {
+  background: rgba(0, 255, 136, 0.5);
+  border-radius: 3px;
+}
+
+.dropdown-checkbox-menu::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 255, 136, 0.7);
+}

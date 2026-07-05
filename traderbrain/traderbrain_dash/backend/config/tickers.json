@@ -1,0 +1,8 @@
+{
+  "universe_name": "default_teixiptla_watchlist",
+  "tickers": [
+    { "symbol": "SPY", "label": "SPY Index" },
+    { "symbol": "QQQ", "label": "QQQ Index" },
+    { "symbol": "AMD", "label": "AMD" }
+  ]
+}

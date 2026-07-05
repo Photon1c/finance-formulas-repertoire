@@ -1,0 +1,29 @@
+{
+  "name": "teamspace-office",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Vibrant Three.js office visualization with task management",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "mermaid": "^10.6.1",
+    "three": "^0.182.0",
+    "vis-network": "^9.1.13"
+  },
+  "devDependencies": {
+    "@types/three": "^0.182.0",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.1"
+  },
+  "keywords": [
+    "three.js",
+    "office",
+    "task-management",
+    "vite"
+  ],
+  "author": "",
+  "license": "ISC"
+}

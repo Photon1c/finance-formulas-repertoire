@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Volume GIF Viewer</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            background: #0a0a0a;
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+        
+        h1 {
+            margin-bottom: 20px;
+            color: #4CAF50;
+        }
+        
+        .gif-container {
+            background: #1a1a1a;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+        }
+        
+        img {
+            max-width: 100%;
+            height: auto;
+            border: 2px solid #333;
+            border-radius: 5px;
+        }
+        
+        .info {
+            margin-top: 20px;
+            padding: 15px;
+            background: #2a2a2a;
+            border-radius: 5px;
+            max-width: 800px;
+        }
+        
+        .info p {
+            margin: 5px 0;
+        }
+        
+        .reload-btn {
+            margin-top: 15px;
+            padding: 10px 20px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        
+        .reload-btn:hover {
+            background: #45a049;
+        }
+    </style>
+</head>
+<body>
+    <h1>SPY 3D Volume Animation</h1>
+    
+    <div class="gif-container">
+        <img id="gifImage" src="output/3dspheres/SPY/SPY_3dvolume_animated.gif" alt="SPY 3D Volume Animation">
+    </div>
+    
+    <div class="info">
+        <h3>Animation Info:</h3>
+        <p><strong>Expected behavior:</strong> The animation should show data points accumulating over time, with the camera rotating around the 3D visualization.</p>
+        <p><strong>Total frames:</strong> 51</p>
+        <p><strong>Frame duration:</strong> 300ms per frame</p>
+        <p><strong>Total animation time:</strong> ~15 seconds</p>
+        <p><strong>Loop:</strong> Infinite</p>
+        
+        <button class="reload-btn" onclick="reloadGif()">Reload Animation</button>
+    </div>
+    
+    <script>
+        function reloadGif() {
+            const img = document.getElementById('gifImage');
+            const src = img.src;
+            img.src = '';
+            setTimeout(() => {
+                img.src = src + '?' + new Date().getTime();
+            }, 10);
+        }
+        
+        // Log when image loads
+        document.getElementById('gifImage').addEventListener('load', function() {
+            console.log('GIF loaded successfully');
+        });
+        
+        document.getElementById('gifImage').addEventListener('error', function() {
+            console.error('Failed to load GIF');
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "Global shipping routes (sample)",
+  "description": "Sample routes for data integration demos. Combine with other siloed sources to visualize and predict bottlenecks.",
+  "version": "1.0",
+  "routes": [
+    { "id": "R1", "type": "ship", "origin": { "lat": 51.51, "lon": -0.12 }, "destination": { "lat": 40.71, "lon": -74.01 }, "name": "London → NYC" },
+    { "id": "R2", "type": "plane", "origin": { "lat": 35.68, "lon": 139.69 }, "destination": { "lat": 34.05, "lon": -118.24 }, "name": "Tokyo → LA" },
+    { "id": "R3", "type": "ship", "origin": { "lat": 22.28, "lon": 114.16 }, "destination": { "lat": 1.35, "lon": 103.82 }, "name": "Hong Kong → Singapore" },
+    { "id": "R4", "type": "truck", "origin": { "lat": 41.88, "lon": -87.63 }, "destination": { "lat": 42.36, "lon": -71.06 }, "name": "Chicago → Boston" },
+    { "id": "R5", "type": "cargo", "origin": { "lat": 53.55, "lon": 9.99 }, "destination": { "lat": 52.37, "lon": 4.89 }, "name": "Hamburg → Amsterdam" },
+    { "id": "R6", "type": "plane", "origin": { "lat": 25.20, "lon": 55.27 }, "destination": { "lat": 51.51, "lon": -0.12 }, "name": "Dubai → London" }
+  ]
+}

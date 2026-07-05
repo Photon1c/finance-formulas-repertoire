@@ -2,6 +2,7 @@ node_modules/
 venv/
 .venv/
 brainenv/
+voicenv/
 __pycache__/
 *.pyc
 .env

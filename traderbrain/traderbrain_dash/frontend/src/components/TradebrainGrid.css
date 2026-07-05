@@ -1,0 +1,73 @@
+.tradebrain-grid-container {
+  padding: 2rem;
+  max-width: 1600px;
+  margin: 0 auto;
+}
+
+.tradebrain-grid__filter {
+  margin-bottom: 1.5rem;
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.tradebrain-grid__filter-input {
+  flex: 1;
+  min-width: 200px;
+  padding: 0.65rem 1rem;
+  background: rgba(20, 22, 30, 0.9);
+  border: 1px solid rgba(100, 110, 130, 0.3);
+  border-radius: 8px;
+  color: #e0e4ec;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.85rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.tradebrain-grid__filter-input:focus {
+  outline: none;
+  border-color: #4d9fff;
+  box-shadow: 0 0 0 3px rgba(77, 159, 255, 0.1);
+}
+
+.tradebrain-grid__info {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.75rem;
+  color: #606876;
+}
+
+.tradebrain-grid__updated {
+  color: #8892a0;
+}
+
+.tradebrain-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+}
+
+.tradebrain-grid__empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 3rem;
+  color: #606876;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 1200px) {
+  .tradebrain-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .tradebrain-grid-container {
+    padding: 1rem;
+  }
+
+  .tradebrain-grid {
+    grid-template-columns: 1fr;
+  }
+}

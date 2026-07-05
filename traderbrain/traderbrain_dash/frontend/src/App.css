@@ -1,0 +1,109 @@
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-header {
+  padding: 2rem 2rem 1.5rem;
+  text-align: center;
+  border-bottom: 1px solid rgba(100, 110, 130, 0.2);
+}
+
+.app-header-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.app-title {
+  font-family: "Syne", sans-serif;
+  font-weight: 700;
+  font-size: 2rem;
+  color: #ffffff;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin-bottom: 0.5rem;
+  text-shadow: 0 2px 20px rgba(255, 255, 255, 0.1);
+}
+
+.app-subtitle {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.85rem;
+  color: #8892a0;
+}
+
+.app-error {
+  margin: 1.5rem auto;
+  padding: 1rem 1.5rem;
+  background: rgba(194, 45, 61, 0.15);
+  border: 1px solid rgba(194, 45, 61, 0.4);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  max-width: 800px;
+  color: #ffa0aa;
+  font-size: 0.85rem;
+}
+
+.app-retry {
+  padding: 0.5rem 1rem;
+  background: rgba(194, 45, 61, 0.3);
+  border: 1px solid rgba(194, 45, 61, 0.5);
+  border-radius: 6px;
+  color: #ffa0aa;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.app-retry:hover {
+  background: rgba(194, 45, 61, 0.4);
+  border-color: rgba(194, 45, 61, 0.6);
+}
+
+.app-loading {
+  margin: 3rem auto;
+  text-align: center;
+  color: #606876;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 768px) {
+  .app-header {
+    padding: 1.5rem 1rem 1rem;
+  }
+
+  .app-title {
+    font-size: 1.4rem;
+    letter-spacing: 0.05em;
+  }
+
+  .app-subtitle {
+    font-size: 0.75rem;
+  }
+
+  .app-header-controls {
+    gap: 0.5rem;
+  }
+
+  .app-toggle {
+    font-size: 0.75rem;
+  }
+
+  .app-toggle-interval {
+    font-size: 0.7rem;
+  }
+
+  .app-error {
+    margin: 1rem;
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

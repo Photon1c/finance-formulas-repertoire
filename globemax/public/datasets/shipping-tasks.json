@@ -1,0 +1,12 @@
+{
+  "name": "Shipping tasks (sample)",
+  "description": "Sample tasks with status and rupture flags. Use to identify bottlenecks and critical events across siloed systems.",
+  "version": "1.0",
+  "tasks": [
+    { "id": "T1", "type": "cargo", "origin": { "lat": 31.23, "lon": 121.47 }, "destination": { "lat": 37.77, "lon": -122.42 }, "status": "in_transit", "bottleneck": null },
+    { "id": "T2", "type": "ship", "origin": { "lat": 33.75, "lon": -84.39 }, "destination": { "lat": 25.76, "lon": -80.19 }, "status": "delayed", "bottleneck": "port_congestion" },
+    { "id": "T3", "type": "plane", "origin": { "lat": 48.86, "lon": 2.35 }, "destination": { "lat": 40.64, "lon": -73.78 }, "status": "in_transit", "bottleneck": null },
+    { "id": "T4", "type": "truck", "origin": { "lat": 32.78, "lon": -96.80 }, "destination": { "lat": 29.76, "lon": -95.37 }, "status": "delayed", "bottleneck": "capacity" },
+    { "id": "T5", "type": "ship", "origin": { "lat": -33.87, "lon": 151.21 }, "destination": { "lat": -37.81, "lon": 144.96 }, "status": "in_transit", "bottleneck": null }
+  ]
+}
