@@ -1,0 +1,10 @@
+node_modules/
+venv/
+.venv/
+brainenv/
+__pycache__/
+*.pyc
+.env
+output/
+dist/
+build/
