@@ -1,6 +1,7 @@
 # flight_envelopes.py
 from __future__ import annotations
 
+import argparse
 import json
 import math
 from dataclasses import dataclass
@@ -452,33 +453,75 @@ def run_batch(
     tickers: List[str],
     output_json: Path,
     make_charts: bool = False,
+    selected: Optional[List[str]] = None,
 ) -> Dict[str, Dict]:
     output_json.parent.mkdir(parents=True, exist_ok=True)
     out_dir = output_json.parent
 
+    if selected:
+        work_tickers = [t.upper() for t in selected]
+    else:
+        work_tickers = [t.upper() for t in tickers]
+
     all_results: Dict[str, Dict] = {}
-    for t in tickers:
+    for t in work_tickers:
         try:
             all_results[t.upper()] = compute_envelope_for_ticker(t, out_dir, make_charts=False)
         except Exception as e:
             all_results[t.upper()] = {"ticker": t.upper(), "error": str(e)}
             print(f"Error processing {t}: {e}")
 
-    with open(output_json, "w", encoding="utf-8") as f:
-        json.dump(all_results, f, indent=2)
+    if selected:
+        for t in work_tickers:
+            ticker_dir = out_dir / t
+            ticker_dir.mkdir(parents=True, exist_ok=True)
+            ticker_result = {t: all_results[t]}
+            ticker_json = ticker_dir / "flight_envelope.json"
+            with open(ticker_json, "w", encoding="utf-8") as f:
+                json.dump(ticker_result, f, indent=2)
+            if make_charts:
+                snapshot_path = ticker_dir / "flight_envelope_snapshot.png"
+                plot_flight_envelope_snapshot(ticker_result, snapshot_path)
+    else:
+        with open(output_json, "w", encoding="utf-8") as f:
+            json.dump(all_results, f, indent=2)
 
-    # Create flight envelope snapshot chart
-    if make_charts:
-        snapshot_path = out_dir / "flight_envelope_snapshot.png"
-        plot_flight_envelope_snapshot(all_results, snapshot_path)
+        if make_charts:
+            snapshot_path = out_dir / "flight_envelope_snapshot.png"
+            plot_flight_envelope_snapshot(all_results, snapshot_path)
 
     return all_results
 
 
 if __name__ == "__main__":
-    tickers = data_loader.load_tickers()
-    print(
-        f"Running flight envelope batch for {len(tickers)} tickers "
-        f"from {data_loader.DEFAULT_TICKERS_JSON}"
+    parser = argparse.ArgumentParser(description="Generate option flight envelope charts")
+    parser.add_argument(
+        "--selected",
+        nargs="+",
+        metavar="TICKER",
+        help="Only process and plot these tickers; saves per-ticker output under output/{TICKER}/",
     )
-    run_batch(tickers, Path("output/flight_envelopes.json"), make_charts=True)
+    parser.add_argument(
+        "--output",
+        type=str,
+        default="output/flight_envelopes.json",
+        help="Output JSON path for full-batch mode (default: output/flight_envelopes.json)",
+    )
+    parser.add_argument("--no-charts", action="store_true", help="Skip chart generation")
+
+    args = parser.parse_args()
+
+    tickers = data_loader.load_tickers()
+    if args.selected:
+        print(f"Running flight envelope for selected tickers: {', '.join(t.upper() for t in args.selected)}")
+    else:
+        print(
+            f"Running flight envelope batch for {len(tickers)} tickers "
+            f"from {data_loader.DEFAULT_TICKERS_JSON}"
+        )
+    run_batch(
+        tickers,
+        Path(args.output),
+        make_charts=not args.no_charts,
+        selected=args.selected,
+    )

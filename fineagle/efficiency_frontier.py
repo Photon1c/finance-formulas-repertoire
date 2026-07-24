@@ -24,7 +24,7 @@ import data_loader
 # Configuration
 # -----------------------------
 SCRIPT_DIR = Path(__file__).parent
-TICKERS_JSON = SCRIPT_DIR.parent.parent / "tickers.json"
+TICKERS_JSON = Path(r"F:\inputs\tickers.json")
 OUTPUT_DIR = SCRIPT_DIR / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 

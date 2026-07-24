@@ -1230,41 +1230,74 @@ def run_batch(
     max_labels: int = MAX_STATIC_LABELS,
     highlight_tickers: Optional[List[str]] = None,
     make_html: bool = True,
+    selected: Optional[List[str]] = None,
 ) -> Dict[str, Dict]:
     output_json.parent.mkdir(parents=True, exist_ok=True)
     out_dir = output_json.parent
 
+    if selected:
+        work_tickers = [t.upper() for t in selected]
+    else:
+        work_tickers = [t.upper() for t in tickers]
+
     all_results: Dict[str, Dict] = {}
-    for t in tickers:
+    for t in work_tickers:
         try:
             all_results[t.upper()] = compute_envelope_for_ticker(t, out_dir, make_charts=False)
         except Exception as e:
             all_results[t.upper()] = {"ticker": t.upper(), "error": str(e)}
             print(f"Error processing {t}: {e}")
 
-    with open(output_json, "w", encoding="utf-8") as f:
-        json.dump(all_results, f, indent=2)
+    dealer_pressure_data = load_dealer_pressure(dealer_pressure_path) if dealer_pressure_path else None
 
-    # Create flight envelope snapshot chart
-    if make_charts:
-        snapshot_path = out_dir / "flight_envelope_snapshot.png"
-        dealer_pressure_data = load_dealer_pressure(dealer_pressure_path) if dealer_pressure_path else None
-        plot_flight_envelope_snapshot(
-            all_results,
-            snapshot_path,
-            dealer_pressure_data=dealer_pressure_data,
-            label_top_n=label_top_n,
-            dps_load_threshold=dps_load_threshold,
-            max_labels=max_labels,
-            highlight_tickers=highlight_tickers or [],
-        )
-        if make_html:
-            html_path = out_dir / "flight_envelope_snapshot.html"
-            plot_flight_envelope_interactive(
+    if selected:
+        for t in work_tickers:
+            ticker_dir = out_dir / t
+            ticker_dir.mkdir(parents=True, exist_ok=True)
+            ticker_result = {t: all_results[t]}
+            ticker_json = ticker_dir / "flight_envelope.json"
+            with open(ticker_json, "w", encoding="utf-8") as f:
+                json.dump(ticker_result, f, indent=2)
+            if make_charts:
+                snapshot_path = ticker_dir / "flight_envelope_snapshot.png"
+                plot_flight_envelope_snapshot(
+                    ticker_result,
+                    snapshot_path,
+                    dealer_pressure_data=dealer_pressure_data,
+                    label_top_n=label_top_n,
+                    dps_load_threshold=dps_load_threshold,
+                    max_labels=max_labels,
+                    highlight_tickers=highlight_tickers or [],
+                )
+                if make_html:
+                    html_path = ticker_dir / "flight_envelope_snapshot.html"
+                    plot_flight_envelope_interactive(
+                        ticker_result,
+                        html_path,
+                        dealer_pressure_data=dealer_pressure_data,
+                    )
+    else:
+        with open(output_json, "w", encoding="utf-8") as f:
+            json.dump(all_results, f, indent=2)
+
+        if make_charts:
+            snapshot_path = out_dir / "flight_envelope_snapshot.png"
+            plot_flight_envelope_snapshot(
                 all_results,
-                html_path,
+                snapshot_path,
                 dealer_pressure_data=dealer_pressure_data,
+                label_top_n=label_top_n,
+                dps_load_threshold=dps_load_threshold,
+                max_labels=max_labels,
+                highlight_tickers=highlight_tickers or [],
             )
+            if make_html:
+                html_path = out_dir / "flight_envelope_snapshot.html"
+                plot_flight_envelope_interactive(
+                    all_results,
+                    html_path,
+                    dealer_pressure_data=dealer_pressure_data,
+                )
 
     return all_results
 
@@ -1293,6 +1326,12 @@ if __name__ == "__main__":
     parser.add_argument("--rre_zwin", type=int, default=60, help="Rolling window for RRE z-score (default: 60)")
     parser.add_argument("--atr_n", type=int, default=14, help="ATR period (default: 14)")
     parser.add_argument("--highlight", nargs="+", default=[], help="Always label these tickers on the static PNG (e.g., --highlight AMD NVDA)")
+    parser.add_argument(
+        "--selected",
+        nargs="+",
+        metavar="TICKER",
+        help="Only process and plot these tickers; saves per-ticker output under output/{TICKER}/",
+    )
     parser.add_argument("--output", type=str, default="output/flight_envelopes.json", help="Output JSON path (default: output/flight_envelopes.json)")
     parser.add_argument("--no-charts", action="store_true", help="Skip chart generation")
     parser.add_argument("--no-html", action="store_true", help="Skip interactive Plotly HTML chart")
@@ -1309,10 +1348,13 @@ if __name__ == "__main__":
     HIGHLIGHT_TICKERS = args.highlight
 
     tickers = data_loader.load_tickers()
-    print(
-        f"Running flight envelope batch for {len(tickers)} tickers "
-        f"from {data_loader.DEFAULT_TICKERS_JSON}"
-    )
+    if args.selected:
+        print(f"Running flight envelope for selected tickers: {', '.join(t.upper() for t in args.selected)}")
+    else:
+        print(
+            f"Running flight envelope batch for {len(tickers)} tickers "
+            f"from {data_loader.DEFAULT_TICKERS_JSON}"
+        )
     run_batch(
         tickers,
         Path(args.output),
@@ -1323,4 +1365,5 @@ if __name__ == "__main__":
         max_labels=MAX_STATIC_LABELS,
         highlight_tickers=HIGHLIGHT_TICKERS,
         make_html=not args.no_html,
+        selected=args.selected,
     )
