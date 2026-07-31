@@ -9,6 +9,15 @@ import traceback
 from typing import Optional, List, Dict, Any
 from dataclasses import dataclass, asdict
 import os
+import sys
+from pathlib import Path
+
+# Ensure fineagle/ is importable when running as `python server.py`
+_FINEAGLE_DIR = Path(__file__).resolve().parent
+if str(_FINEAGLE_DIR) not in sys.path:
+    sys.path.insert(0, str(_FINEAGLE_DIR))
+
+import data_loader
 
 app = FastAPI()
 
@@ -110,6 +119,131 @@ def run_simulation(df: pd.DataFrame, policy: HarvestPolicy):
 @app.get("/api/health")
 async def health():
     return {"status": "ok"}
+
+
+# --- IV30 / Gamma dashboard (backed by data_loader) ---
+
+@app.get("/api/iv30/tickers")
+async def iv30_tickers():
+    """Tickers with option-log snapshot folders on disk."""
+    try:
+        return {"tickers": data_loader.list_option_tickers()}
+    except Exception as e:
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"detail": str(e)})
+
+
+@app.get("/api/iv30/{ticker}/snapshots")
+async def iv30_list_snapshots(ticker: str):
+    """List dated option snapshots for a ticker (via data_loader)."""
+    try:
+        folders = data_loader.list_option_snapshot_folders(ticker)
+        return {
+            "ticker": ticker.upper(),
+            "count": len(folders),
+            "snapshots": [
+                {"folder": f["folder"], "date": f["date"]}
+                for f in folders
+            ],
+        }
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"detail": str(e)})
+
+
+@app.get("/api/iv30/{ticker}/raw")
+async def iv30_raw_snapshots(
+    ticker: str,
+    limit: int = Query(30, ge=1, le=500, description="Most recent N snapshots to return"),
+    folder: Optional[str] = Query(None, description="Specific snapshot folder name"),
+):
+    """
+    Return raw quotedata CSV text for dashboard parsing.
+
+    Uses data_loader to resolve paths under F:/inputs/options/log.
+    Without `folder`, returns the most recent `limit` snapshots (oldest→newest).
+    """
+    try:
+        if folder:
+            text, resolved_folder, snapshot_ts = data_loader.read_option_quotedata_raw(
+                ticker, date=folder
+            )
+            return {
+                "ticker": ticker.upper(),
+                "count": 1,
+                "snapshots": [
+                    {
+                        "folder": resolved_folder,
+                        "date": str(snapshot_ts.date()) if snapshot_ts is not None else None,
+                        "text": text,
+                    }
+                ],
+            }
+
+        folders = data_loader.list_option_snapshot_folders(ticker)
+        if not folders:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No option snapshots found for {ticker.upper()}",
+            )
+
+        selected = folders[-limit:]
+        out = []
+        errors = []
+        for item in selected:
+            try:
+                text, resolved_folder, snapshot_ts = data_loader.read_option_quotedata_raw(
+                    ticker, date=item["folder"]
+                )
+                out.append(
+                    {
+                        "folder": resolved_folder,
+                        "date": (
+                            str(snapshot_ts.date())
+                            if snapshot_ts is not None
+                            else item.get("date")
+                        ),
+                        "text": text,
+                    }
+                )
+            except Exception as e:
+                errors.append({"folder": item["folder"], "error": str(e)})
+
+        return {
+            "ticker": ticker.upper(),
+            "count": len(out),
+            "available": len(folders),
+            "snapshots": out,
+            "errors": errors,
+        }
+    except HTTPException:
+        raise
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"detail": str(e)})
+
+
+@app.get("/api/iv30/{ticker}/latest")
+async def iv30_latest_raw(ticker: str):
+    """Return the single most recent quotedata CSV text for a ticker."""
+    try:
+        text, folder, snapshot_ts = data_loader.read_option_quotedata_raw(ticker)
+        return {
+            "ticker": ticker.upper(),
+            "folder": folder,
+            "date": str(snapshot_ts.date()) if snapshot_ts is not None else None,
+            "text": text,
+        }
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"detail": str(e)})
+
 
 @app.get("/api/expiries")
 async def get_expiries():
@@ -233,6 +367,12 @@ async def get_fincap():
 @app.get("/fincap.js")
 async def get_js():
     return FileResponse(os.path.join(os.path.dirname(__file__), "fincap.js"))
+
+@app.get("/dashboards/iv30_gamma_dashboard.html")
+async def get_iv30_dashboard():
+    return FileResponse(
+        os.path.join(os.path.dirname(__file__), "dashboards", "iv30_gamma_dashboard.html")
+    )
 
 app.mount("/reference", StaticFiles(directory=os.path.join(os.path.dirname(__file__), "..", "reference")), name="reference")
 

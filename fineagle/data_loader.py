@@ -3,6 +3,8 @@ import pandas as pd
 from pathlib import Path
 
 DEFAULT_TICKERS_JSON = Path("F:/inputs/tickers.json")
+DEFAULT_OPTIONS_LOG = Path("F:/inputs/options/log")
+DEFAULT_STOCKS_DIR = Path("F:/inputs/stocks")
 
 
 def load_tickers(tickers_file: Path | str = DEFAULT_TICKERS_JSON) -> list[str]:
@@ -29,42 +31,72 @@ def load_tickers(tickers_file: Path | str = DEFAULT_TICKERS_JSON) -> list[str]:
     return tickers
 
 
-def find_latest_stock_file(ticker, base_dir="F:/inputs/stocks"):
+def _is_ticker_stock_candidate(path: Path, ticker_upper: str) -> bool:
+    """
+    True if path is a stock CSV for this ticker (not a longer symbol that shares a prefix).
+
+    Accepts: V.csv, V_cleaned.csv, SPY-history.csv
+    Rejects: VRT.csv when ticker is V; archive_*.csv
+    """
+    name = path.name.upper()
+    if not name.endswith(".CSV"):
+        return False
+    if name.startswith("ARCHIVE_"):
+        return False
+    stem = path.stem.upper()
+    if stem == ticker_upper:
+        return True
+    if stem.startswith(ticker_upper + "_") or stem.startswith(ticker_upper + "-"):
+        return True
+    return False
+
+
+def find_latest_stock_file(ticker, base_dir=DEFAULT_STOCKS_DIR):
     """
     Finds the latest stock CSV for a ticker based on max(Date) within the files.
-    Searches for files matching ticker*.csv (case-insensitive).
+
+    Prefers exact {TICKER}.csv / {TICKER}_*.csv matches (prefix-safe), then picks
+    the file whose Date column extends furthest forward.
     """
     base_path = Path(base_dir)
     ticker_upper = ticker.upper()
-    
-    # Search for candidate files: ticker*.csv
-    # We use glob with case-insensitivity if possible, or just filter ourselves
-    candidates = [f for f in base_path.glob("*.csv") if f.name.upper().startswith(ticker_upper)]
-    
+
+    candidates = [
+        f for f in base_path.glob("*.csv")
+        if _is_ticker_stock_candidate(f, ticker_upper)
+    ]
+
     if not candidates:
         return None
-        
+
     latest_file = None
     max_date = None
-    
+
     print(f"DEBUG: Searching for latest {ticker_upper} file in {base_dir}...")
-    
+
     for f in candidates:
         try:
-            # Read only Date column to speed up check
-            # We don't know the exact column name yet, usually "Date"
-            temp_df = pd.read_csv(f, nrows=100) # Check first 100 rows
+            temp_df = pd.read_csv(f, nrows=100)
             date_col = next((c for c in temp_df.columns if "Date" in c), None)
-            
+
             if date_col:
-                # Read all dates from this file
                 df_dates = pd.read_csv(f, usecols=[date_col])
-                df_dates[date_col] = pd.to_datetime(df_dates[date_col], errors='coerce')
+                df_dates[date_col] = pd.to_datetime(df_dates[date_col], errors="coerce")
                 current_max = df_dates[date_col].max()
-                
+
                 print(f"DEBUG: Found {f.name} with max date {current_max}")
-                
-                if max_date is None or (current_max is not None and current_max > max_date):
+
+                # Prefer newer max date; on ties prefer exact {TICKER}.csv
+                if max_date is None or (
+                    current_max is not None and (
+                        current_max > max_date
+                        or (
+                            current_max == max_date
+                            and f.stem.upper() == ticker_upper
+                            and (latest_file is None or latest_file.stem.upper() != ticker_upper)
+                        )
+                    )
+                ):
                     max_date = current_max
                     latest_file = f
             else:
@@ -72,17 +104,21 @@ def find_latest_stock_file(ticker, base_dir="F:/inputs/stocks"):
         except Exception as e:
             print(f"DEBUG: Error reading {f.name}: {e}")
             continue
-            
+
     if latest_file:
         print(f"DEBUG: Chose {latest_file.name} as latest file for {ticker_upper} (max date: {max_date})")
         return latest_file
-    
-    # Fallback to mtime if date parsing failed for all
+
+    # Fallback: exact {TICKER}.csv if present, else newest mtime among candidates
+    exact = base_path / f"{ticker_upper}.csv"
+    if exact.exists() and exact in candidates:
+        print(f"DEBUG: Fallback to exact name for {ticker_upper}: {exact.name}")
+        return exact
     latest_file = max(candidates, key=lambda f: f.stat().st_mtime)
     print(f"DEBUG: Fallback to mtime for {ticker_upper}: {latest_file.name}")
     return latest_file
 
-def load_stock_data(ticker, base_dir="F:/inputs/stocks"):
+def load_stock_data(ticker, base_dir=DEFAULT_STOCKS_DIR):
     ticker_upper = ticker.upper()
     filepath = find_latest_stock_file(ticker, base_dir)
     
@@ -108,7 +144,7 @@ def load_stock_data(ticker, base_dir="F:/inputs/stocks"):
     else:
         raise FileNotFoundError(f"Stock file not found for ticker: {ticker_upper} in {base_dir}")
 
-def get_latest_price(ticker, base_dir="F:/inputs/stocks"):
+def get_latest_price(ticker, base_dir=DEFAULT_STOCKS_DIR):
     """
     Get the most recent closing price for a ticker.
     Returns the price from the row with the latest date.
@@ -183,7 +219,7 @@ def _resolve_option_date_dir(ticker_dir: Path, as_of_stock_date=None) -> tuple[P
     return max(parsed_dirs, key=lambda item: item[1])
 
 
-def get_most_recent_option_date(ticker, base_dir="F:/inputs/options/log", as_of_stock_date=None):
+def get_most_recent_option_date(ticker, base_dir=DEFAULT_OPTIONS_LOG, as_of_stock_date=None):
     ticker_lower = ticker.lower()
     ticker_dir = Path(base_dir) / ticker_lower
 
@@ -193,35 +229,141 @@ def get_most_recent_option_date(ticker, base_dir="F:/inputs/options/log", as_of_
     return most_recent_date
 
 
-def load_option_chain_snapshot(
-    ticker,
-    date=None,
-    base_dir="F:/inputs/options/log",
+def list_option_tickers(base_dir=DEFAULT_OPTIONS_LOG) -> list[str]:
+    """Return tickers that have an option-log directory with at least one dated folder."""
+    root = Path(base_dir)
+    if not root.exists():
+        return []
+    out: list[str] = []
+    for d in sorted(root.iterdir()):
+        if not d.is_dir():
+            continue
+        if any(child.is_dir() for child in d.iterdir()):
+            out.append(d.name.upper())
+    return out
+
+
+def list_option_snapshot_folders(
+    ticker: str,
+    base_dir=DEFAULT_OPTIONS_LOG,
+) -> list[dict]:
+    """
+    List dated option snapshot folders for a ticker, oldest → newest.
+
+    Each item: {folder, date (ISO or None), path}
+    """
+    ticker_lower = ticker.lower()
+    ticker_dir = Path(base_dir) / ticker_lower
+    if not ticker_dir.exists():
+        raise FileNotFoundError(f"Option log dir not found: {ticker_dir}")
+
+    items: list[tuple[pd.Timestamp | None, dict]] = []
+    for d in ticker_dir.iterdir():
+        if not d.is_dir():
+            continue
+        csv_path = _find_quotedata_csv(d, ticker_lower)
+        if csv_path is None:
+            continue
+        ts = _parse_option_dir_date(d.name)
+        iso = None
+        sort_key = None
+        if pd.notna(ts):
+            ts = ts.normalize()
+            iso = str(ts.date())
+            sort_key = ts
+        items.append(
+            (
+                sort_key,
+                {
+                    "folder": d.name,
+                    "date": iso,
+                    "path": str(csv_path),
+                },
+            )
+        )
+
+    # Dated folders first (chrono), then undated by folder name
+    dated = sorted([(k, v) for k, v in items if k is not None], key=lambda x: x[0])
+    undated = sorted([(k, v) for k, v in items if k is None], key=lambda x: x[1]["folder"])
+    return [v for _, v in dated + undated]
+
+
+def _find_quotedata_csv(date_dir: Path, ticker_lower: str) -> Path | None:
+    """Prefer {ticker}_quotedata.csv; fall back to any *_quotedata.csv in the folder."""
+    preferred = date_dir / f"{ticker_lower}_quotedata.csv"
+    if preferred.exists():
+        return preferred
+    matches = sorted(date_dir.glob("*_quotedata.csv"))
+    return matches[0] if matches else None
+
+
+def resolve_option_quotedata_path(
+    ticker: str,
+    date: str | None = None,
+    base_dir=DEFAULT_OPTIONS_LOG,
     as_of_stock_date=None,
-) -> tuple[pd.DataFrame, str, pd.Timestamp | None]:
-    """Load quotedata CSV and return (dataframe, folder_name, parsed_snapshot_date)."""
+) -> tuple[Path, str, pd.Timestamp | None]:
+    """
+    Resolve the quotedata CSV path for a ticker snapshot.
+
+    Returns (filepath, folder_name, parsed_snapshot_date).
+    """
     ticker_lower = ticker.lower()
     ticker_dir = Path(base_dir) / ticker_lower
 
     if date:
         date_dir = ticker_dir / date
+        if not date_dir.exists():
+            raise FileNotFoundError(f"Option snapshot folder not found: {date_dir}")
         snapshot_ts = _parse_option_dir_date(date)
         if pd.notna(snapshot_ts):
             snapshot_ts = snapshot_ts.normalize()
+        else:
+            snapshot_ts = None
     else:
         date_dir, snapshot_ts = _resolve_option_date_dir(ticker_dir, as_of_stock_date=as_of_stock_date)
 
-    filepath = date_dir / f"{ticker_lower}_quotedata.csv"
-    if not filepath.exists():
-        raise FileNotFoundError(f"Option chain file not found: {filepath}")
+    filepath = _find_quotedata_csv(date_dir, ticker_lower)
+    if filepath is None or not filepath.exists():
+        raise FileNotFoundError(
+            f"Option chain file not found in {date_dir} "
+            f"(expected {ticker_lower}_quotedata.csv)"
+        )
 
-    return pd.read_csv(filepath, skiprows=3), date_dir.name, snapshot_ts
+    return filepath, date_dir.name, snapshot_ts
+
+
+def read_option_quotedata_raw(
+    ticker: str,
+    date: str | None = None,
+    base_dir=DEFAULT_OPTIONS_LOG,
+    as_of_stock_date=None,
+) -> tuple[str, str, pd.Timestamp | None]:
+    """Read full quotedata CSV text (including header rows) for dashboard parsers."""
+    filepath, folder, snapshot_ts = resolve_option_quotedata_path(
+        ticker, date=date, base_dir=base_dir, as_of_stock_date=as_of_stock_date
+    )
+    text = filepath.read_text(encoding="utf-8", errors="replace")
+    return text, folder, snapshot_ts
+
+
+def load_option_chain_snapshot(
+    ticker,
+    date=None,
+    base_dir=DEFAULT_OPTIONS_LOG,
+    as_of_stock_date=None,
+) -> tuple[pd.DataFrame, str, pd.Timestamp | None]:
+    """Load quotedata CSV and return (dataframe, folder_name, parsed_snapshot_date)."""
+    filepath, folder, snapshot_ts = resolve_option_quotedata_path(
+        ticker, date=date, base_dir=base_dir, as_of_stock_date=as_of_stock_date
+    )
+    return pd.read_csv(filepath, skiprows=3), folder, snapshot_ts
 
 
 def summarize_option_coverage(
     ticker,
     stock_date=None,
-    base_dir="F:/inputs/options/log",
+    base_dir=DEFAULT_OPTIONS_LOG,
 ) -> dict:
     """Report what expiration dates exist on disk vs a stock as-of date."""
     ticker_lower = ticker.lower()
@@ -319,13 +461,13 @@ def format_option_coverage_report(coverage: dict, window_end=None) -> str:
     return "\n".join(lines)
 
 
-def load_option_chain_data(ticker, date=None, base_dir="F:/inputs/options/log", as_of_stock_date=None):
+def load_option_chain_data(ticker, date=None, base_dir=DEFAULT_OPTIONS_LOG, as_of_stock_date=None):
     df, _, _ = load_option_chain_snapshot(
         ticker, date=date, base_dir=base_dir, as_of_stock_date=as_of_stock_date
     )
     return df
 
-def load_option_data(ticker, date=None, base_dir="F:/inputs/options/log", as_of_stock_date=None):
+def load_option_data(ticker, date=None, base_dir=DEFAULT_OPTIONS_LOG, as_of_stock_date=None):
     return load_option_chain_data(
         ticker, date=date, base_dir=base_dir, as_of_stock_date=as_of_stock_date
     )
